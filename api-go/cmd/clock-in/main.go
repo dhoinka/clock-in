@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -23,13 +24,25 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := newLogger(os.Stdout)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, logger); err != nil {
 		logger.Error("API stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+func newLogger(output io.Writer) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(output, &slog.HandlerOptions{
+		ReplaceAttr: func(groups []string, attr slog.Attr) slog.Attr {
+			// Cloud Logging uses the top-level message field as the log summary.
+			if len(groups) == 0 && attr.Key == slog.MessageKey {
+				attr.Key = "message"
+			}
+			return attr
+		},
+	}))
 }
 
 func run(ctx context.Context, logger *slog.Logger) error {

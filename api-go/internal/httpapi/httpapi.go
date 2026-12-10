@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -84,8 +85,10 @@ func New(logger *slog.Logger, location *time.Location) *echo.Echo {
 		LogMethod:   true,
 		LogStatus:   true,
 		LogValuesFunc: func(c *echo.Context, v middleware.RequestLoggerValues) error {
-			logger.InfoContext(c.Request().Context(), "HTTP request", "method", v.Method,
-				"path", c.Request().URL.Path, "status", v.Status, "duration", v.Latency)
+			path := c.Request().URL.Path
+			message := fmt.Sprintf("%s %s → %d (%s)", v.Method, path, v.Status, v.Latency.Round(time.Microsecond))
+			logger.InfoContext(c.Request().Context(), message,
+				"method", v.Method, "path", path, "status", v.Status, "duration", v.Latency)
 			return nil
 		},
 	}))
