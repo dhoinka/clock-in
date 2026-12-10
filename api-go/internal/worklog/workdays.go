@@ -28,7 +28,7 @@ func (h routes) listWorkdays(c *echo.Context) error {
 			return httpapi.BadRequest("Invalid month; expected yyyy-MM")
 		}
 	}
-	return h.respond(c, func(ctx context.Context, q *db.Queries, now time.Time) (any, error) {
+	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, now time.Time) (any, error) {
 		if value == "" {
 			month = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 		}
@@ -37,7 +37,7 @@ func (h routes) listWorkdays(c *echo.Context) error {
 }
 
 func (h routes) deleteWorkdays(c *echo.Context) error {
-	return h.respond(c, func(ctx context.Context, q *db.Queries, _ time.Time) (any, error) {
+	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, _ time.Time) (any, error) {
 		if err := q.InvalidateSnapshot(ctx); err != nil {
 			return nil, err
 		}
@@ -45,7 +45,7 @@ func (h routes) deleteWorkdays(c *echo.Context) error {
 	})
 }
 
-func monthWorkdays(ctx context.Context, q *db.Queries, month, now time.Time) ([]workdayResponse, error) {
+func monthWorkdays(ctx context.Context, q db.WorklogQueries, month, now time.Time) ([]workdayResponse, error) {
 	if err := recalculate(ctx, q, now); err != nil {
 		return nil, err
 	}

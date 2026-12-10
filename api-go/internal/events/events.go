@@ -14,17 +14,15 @@ import (
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 )
 
 type handler struct {
-	pool    *pgxpool.Pool
-	queries *db.Queries
+	store db.Store
 }
 
-func Register(e *echo.Echo, pool *pgxpool.Pool) {
-	h := &handler{pool: pool, queries: db.New(pool)}
+func Register(e *echo.Echo, store db.Store) {
+	h := &handler{store: store}
 	e.GET("/events", h.listEvents)
 	e.POST("/events", h.createEvent)
 	e.PUT("/events/:id", h.updateEvent)
@@ -125,7 +123,7 @@ func (h *handler) listEvents(c *echo.Context) error {
 	var err error
 	switch {
 	case from == "" && to == "":
-		events, err = h.queries.ListEvents(ctx)
+		events, err = h.store.ListEvents(ctx)
 	case from == "" || to == "":
 		return httpapi.BadRequest("Both from and to dates are required when filtering events")
 	default:
@@ -133,7 +131,7 @@ func (h *handler) listEvents(c *echo.Context) error {
 		if dateErr != nil {
 			return dateErr
 		}
-		events, err = h.queries.ListEventsOverlapping(ctx, db.ListEventsOverlappingParams{StartDate: start, EndDate: end})
+		events, err = h.store.ListEventsOverlapping(ctx, db.ListEventsOverlappingParams{StartDate: start, EndDate: end})
 	}
 	if err != nil {
 		return err
@@ -158,7 +156,7 @@ func (h *handler) createEvent(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 	var event db.Event
-	err = db.WithWorklogTx(ctx, h.pool, func(queries *db.Queries) error {
+	err = h.store.WithWorklogTx(ctx, func(queries db.WorklogQueries) error {
 		if err := queries.InvalidateSnapshot(ctx); err != nil {
 			return err
 		}
@@ -195,7 +193,7 @@ func (h *handler) updateEvent(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 	var event db.Event
-	err = db.WithWorklogTx(ctx, h.pool, func(queries *db.Queries) error {
+	err = h.store.WithWorklogTx(ctx, func(queries db.WorklogQueries) error {
 		if err := checkEditableEvent(ctx, queries, id); err != nil {
 			return err
 		}
@@ -226,7 +224,7 @@ func (h *handler) deleteEvent(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	err = db.WithWorklogTx(ctx, h.pool, func(queries *db.Queries) error {
+	err = h.store.WithWorklogTx(ctx, func(queries db.WorklogQueries) error {
 		if err := checkEditableEvent(ctx, queries, id); err != nil {
 			return err
 		}
@@ -250,7 +248,7 @@ func eventID(c *echo.Context) (int64, error) {
 	return id, nil
 }
 
-func checkEditableEvent(ctx context.Context, queries *db.Queries, id int64) error {
+func checkEditableEvent(ctx context.Context, queries db.WorklogQueries, id int64) error {
 	event, err := queries.GetEvent(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpapi.NotFound("Event not found")

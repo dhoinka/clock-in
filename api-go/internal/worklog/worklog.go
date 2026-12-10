@@ -7,18 +7,17 @@ import (
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 )
 
 type routes struct {
-	pool     *pgxpool.Pool
+	store    db.Store
 	location *time.Location
 	now      func() time.Time
 }
 
-func Register(e *echo.Echo, pool *pgxpool.Pool, location *time.Location) {
-	registerRoutes(e, routes{pool: pool, location: location, now: time.Now})
+func Register(e *echo.Echo, store db.Store, location *time.Location) {
+	registerRoutes(e, routes{store: store, location: location, now: time.Now})
 }
 
 func registerRoutes(e *echo.Echo, h routes) {
@@ -32,10 +31,10 @@ func registerRoutes(e *echo.Echo, h routes) {
 	e.DELETE("/workdays", h.deleteWorkdays)
 }
 
-func (h routes) respond(c *echo.Context, run func(context.Context, *db.Queries, time.Time) (any, error)) error {
+func (h routes) respond(c *echo.Context, run func(context.Context, db.WorklogQueries, time.Time) (any, error)) error {
 	ctx := c.Request().Context()
 	var body any
-	err := db.WithWorklogTx(ctx, h.pool, func(q *db.Queries) error {
+	err := h.store.WithWorklogTx(ctx, func(q db.WorklogQueries) error {
 		var err error
 		local := h.now().In(h.location)
 		// The database and API store local clock readings as timestamps without a time zone.

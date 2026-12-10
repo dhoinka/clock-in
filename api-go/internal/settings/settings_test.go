@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -10,10 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
-	"github.com/dhoinka/clock-in/api-go/internal/testsupport/postgres"
+	"github.com/dhoinka/clock-in/api-go/internal/testsupport/memory"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 )
 
@@ -44,9 +46,9 @@ func TestInvalidSettings(t *testing.T) {
 }
 
 func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
-	pool := postgres.Open(t)
-	e := testRouter(pool)
-	checkpoint := createCheckpoint(t, pool)
+	store := memory.New()
+	e := testRouter(store)
+	checkpoint := createCheckpoint(t, store)
 
 	body := request(t, e, http.MethodGet, "/settings", "", http.StatusOK)
 	var setting settingsDTO
@@ -55,10 +57,10 @@ func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
 	if setting != original {
 		t.Fatalf("unexpected defaults %s", body)
 	}
-	assertCheckpoint(t, pool, pgtype.Int8{Int64: checkpoint, Valid: true})
+	assertCheckpoint(t, store, pgtype.Int8{Int64: checkpoint, Valid: true})
 
 	request(t, e, http.MethodPut, "/settings", body, http.StatusOK)
-	assertCheckpoint(t, pool, pgtype.Int8{Int64: checkpoint, Valid: true})
+	assertCheckpoint(t, store, pgtype.Int8{Int64: checkpoint, Valid: true})
 
 	update := `{"workingHours":"7h 30m","breakTime":"45m","workingDays":3}`
 	body = request(t, e, http.MethodPut, "/settings", update, http.StatusOK)
@@ -67,7 +69,7 @@ func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
 	if setting != want {
 		t.Fatalf("unexpected update response %s", body)
 	}
-	assertCheckpoint(t, pool, pgtype.Int8{})
+	assertCheckpoint(t, store, pgtype.Int8{})
 
 	body = request(t, e, http.MethodGet, "/settings", "", http.StatusOK)
 	decodeResponse(t, body, &setting)
@@ -75,19 +77,18 @@ func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
 		t.Fatalf("unexpected settings after read %s", body)
 	}
 
-	var hours, breakTime int64
-	err := pool.QueryRow(t.Context(), "SELECT working_hours, break_time FROM setting WHERE id = 1").Scan(&hours, &breakTime)
+	stored, err := store.GetStoredSetting(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hours != int64(7*time.Hour+30*time.Minute) || breakTime != int64(45*time.Minute) {
-		t.Fatalf("unexpected stored nanoseconds %d, %d", hours, breakTime)
+	if stored.WorkingHours != int64(7*time.Hour+30*time.Minute) || stored.BreakTime != int64(45*time.Minute) {
+		t.Fatalf("unexpected stored nanoseconds %d, %d", stored.WorkingHours, stored.BreakTime)
 	}
 }
 
-func testRouter(pool *pgxpool.Pool) *echo.Echo {
+func testRouter(store db.Store) *echo.Echo {
 	e := httpapi.New(slog.New(slog.NewTextHandler(io.Discard, nil)), time.UTC)
-	Register(e, pool)
+	Register(e, store)
 	return e
 }
 
@@ -110,35 +111,28 @@ func decodeResponse(t *testing.T, body string, response any) {
 	}
 }
 
-func createCheckpoint(t *testing.T, pool *pgxpool.Pool) int64 {
+func createCheckpoint(t *testing.T, store db.Store) int64 {
 	t.Helper()
-	var id int64
-	err := pool.QueryRow(t.Context(), "INSERT INTO workday (date) VALUES ('2026-09-12') RETURNING id").Scan(&id)
+	day, err := store.CreateWorkday(t.Context(), pgtype.Date{Time: time.Date(2026, 9, 12, 0, 0, 0, 0, time.UTC), Valid: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reinstateCheckpoint(t, pool, id)
-	return id
-}
-
-func reinstateCheckpoint(t *testing.T, pool *pgxpool.Pool, id int64) {
-	t.Helper()
-	_, err := pool.Exec(t.Context(), `
-		INSERT INTO snapshot (id, workday_id) VALUES (1, $1)
-		ON CONFLICT (id) DO UPDATE SET workday_id = EXCLUDED.workday_id
-	`, id)
-	if err != nil {
+	if err := store.AdvanceSnapshot(t.Context(), day.ID); err != nil {
 		t.Fatal(err)
 	}
+	return day.ID
 }
 
-func assertCheckpoint(t *testing.T, pool *pgxpool.Pool, want pgtype.Int8) {
+func assertCheckpoint(t *testing.T, store db.Store, want pgtype.Int8) {
 	t.Helper()
-	var got pgtype.Int8
-	if err := pool.QueryRow(t.Context(), "SELECT workday_id FROM snapshot WHERE id = 1").Scan(&got); err != nil {
-		t.Fatal(err)
+	day, err := store.GetSnapshotWorkday(t.Context())
+	if !want.Valid {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("expected no checkpoint, got %+v and %v", day, err)
+		}
+		return
 	}
-	if got != want {
-		t.Fatalf("snapshot workday_id = %+v, want %+v", got, want)
+	if err != nil || day.ID != want.Int64 {
+		t.Fatalf("expected checkpoint %d, got %+v and %v", want.Int64, day, err)
 	}
 }

@@ -14,7 +14,7 @@ import (
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
-	"github.com/dhoinka/clock-in/api-go/internal/testsupport/postgres"
+	"github.com/dhoinka/clock-in/api-go/internal/testsupport/memory"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -90,7 +90,7 @@ func TestClockActionUsesLocalTimeAndPreservesCorrectionEntry(t *testing.T) {
 	}
 }
 
-func TestMonthIncludesEveryDateAndUsesPersistedEvents(t *testing.T) {
+func TestMonthIncludesEveryDateAndUsesStoredEvents(t *testing.T) {
 	t.Parallel()
 	api, queries := setupRoutes(t, func() time.Time { return fixedTime(t, "2026-09-08T12:00:00Z") })
 	start := asDate(fixedTime(t, "2026-09-10T00:00:00Z"))
@@ -121,7 +121,7 @@ func TestMonthIncludesEveryDateAndUsesPersistedEvents(t *testing.T) {
 	call(t, api, http.MethodGet, "/workdays/2026-13", "", http.StatusBadRequest)
 }
 
-func TestSimultaneousClockActionsAreSerialized(t *testing.T) {
+func TestSimultaneousClockActionsUseTransactionBoundary(t *testing.T) {
 	t.Parallel()
 	now := fixedTime(t, "2026-09-08T06:00:00Z")
 	api, _ := setupRoutes(t, func() time.Time { return now })
@@ -179,17 +179,17 @@ func TestRolloverChargesBlankAndOpenDaysAndKeepsFutureBookingsProjected(t *testi
 	expectCheckpoint(t, queries, "2026-09-09", -16*time.Hour)
 }
 
-func setupRoutes(t *testing.T, now func() time.Time) (http.Handler, *db.Queries) {
+func setupRoutes(t *testing.T, now func() time.Time) (http.Handler, db.WorklogQueries) {
 	t.Helper()
-	pool := postgres.Open(t)
+	store := memory.New()
 	location, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	e := httpapi.New(logger, location)
-	registerRoutes(e, routes{pool: pool, location: location, now: now})
-	return e, db.New(pool)
+	registerRoutes(e, routes{store: store, location: location, now: now})
+	return e, store
 }
 
 func fixedTime(t *testing.T, value string) time.Time {
@@ -240,7 +240,7 @@ func stringValue(value *string) string {
 	return *value
 }
 
-func expectCheckpoint(t *testing.T, queries *db.Queries, date string, balance time.Duration) {
+func expectCheckpoint(t *testing.T, queries db.WorklogQueries, date string, balance time.Duration) {
 	t.Helper()
 	checkpoint, err := queries.GetSnapshotWorkday(t.Context())
 	if err != nil {

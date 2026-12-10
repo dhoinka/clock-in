@@ -16,7 +16,7 @@ type schedule struct {
 	events       []db.Event
 }
 
-func loadSchedule(ctx context.Context, q *db.Queries, start, end time.Time) (schedule, error) {
+func loadSchedule(ctx context.Context, q db.WorklogQueries, start, end time.Time) (schedule, error) {
 	setting, err := settings.Current(ctx, q)
 	if err != nil {
 		return schedule{}, err

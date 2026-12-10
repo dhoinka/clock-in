@@ -20,18 +20,18 @@ type statusResponse struct {
 }
 
 func (h routes) getStatus(c *echo.Context) error {
-	return h.respond(c, func(ctx context.Context, q *db.Queries, now time.Time) (any, error) {
+	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, now time.Time) (any, error) {
 		return currentStatus(ctx, q, now)
 	})
 }
 
 func (h routes) recordEntry(c *echo.Context) error {
-	return h.respond(c, func(ctx context.Context, q *db.Queries, now time.Time) (any, error) {
+	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, now time.Time) (any, error) {
 		return toggleEntry(ctx, q, now)
 	})
 }
 
-func currentStatus(ctx context.Context, q *db.Queries, now time.Time) (statusResponse, error) {
+func currentStatus(ctx context.Context, q db.WorklogQueries, now time.Time) (statusResponse, error) {
 	date := asDate(dateOf(now))
 	day, err := q.GetWorkday(ctx, date)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -50,7 +50,7 @@ func currentStatus(ctx context.Context, q *db.Queries, now time.Time) (statusRes
 	return recalculateStatus(ctx, q, date, entries, now)
 }
 
-func toggleEntry(ctx context.Context, q *db.Queries, now time.Time) (statusResponse, error) {
+func toggleEntry(ctx context.Context, q db.WorklogQueries, now time.Time) (statusResponse, error) {
 	date := asDate(dateOf(now))
 	if err := q.InvalidateSnapshotFrom(ctx, date); err != nil {
 		return statusResponse{}, err
@@ -89,7 +89,7 @@ func lastOpenIndex(entries []db.TimeEntry) int {
 	return -1
 }
 
-func recalculateStatus(ctx context.Context, q *db.Queries, date pgtype.Date, entries []db.TimeEntry, now time.Time) (statusResponse, error) {
+func recalculateStatus(ctx context.Context, q db.WorklogQueries, date pgtype.Date, entries []db.TimeEntry, now time.Time) (statusResponse, error) {
 	if err := recalculate(ctx, q, now); err != nil {
 		return statusResponse{}, err
 	}

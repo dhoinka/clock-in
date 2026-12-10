@@ -15,7 +15,7 @@ export DATABASE_URL='postgres://postgres:password@localhost:5432/postgres'
 go run ./cmd/clock-in
 ```
 
-`HTTP_ADDR` defaults to `:8080`. `CLOCK_IN_TIME_ZONE` defaults to `Europe/Berlin`, matching the Kotlin API, and controls today's date and wall-clock timestamps. Set it to the same zone used by the existing Kotlin deployment.
+`HTTP_ADDR` defaults to `:8080`. `TIME_ZONE` defaults to `Europe/Berlin`, matching the Kotlin API, and controls today's date and wall-clock timestamps. Set it to the same zone used by the existing Kotlin deployment.
 
 ## Code layout
 
@@ -32,4 +32,4 @@ sqlc generate
 go test ./...
 ```
 
-Add new numbered SQL migrations under `sql/migrations/` rather than editing applied migrations. sqlc reads those same files. For PostgreSQL integration tests, set `CLOCK_IN_TEST_DATABASE_URL` to a test database where the connecting role can create and drop isolated schemas; those tests run the same migrations as startup.
+Add new numbered SQL migrations under `sql/migrations/` rather than editing applied migrations. sqlc reads those same files. The Go unit tests do not require PostgreSQL.

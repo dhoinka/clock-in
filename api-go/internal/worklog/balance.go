@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func recalculate(ctx context.Context, q *db.Queries, now time.Time) error {
+func recalculate(ctx context.Context, q db.WorklogQueries, now time.Time) error {
 	today := dateOf(now)
 	checkpoint, err := q.GetSnapshotWorkday(ctx)
 	hasCheckpoint := err == nil

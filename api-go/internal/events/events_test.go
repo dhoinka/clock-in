@@ -2,6 +2,7 @@ package events
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,11 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
-	"github.com/dhoinka/clock-in/api-go/internal/testsupport/postgres"
+	"github.com/dhoinka/clock-in/api-go/internal/testsupport/memory"
 	"github.com/dhoinka/clock-in/api-go/internal/worklog"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 )
 
@@ -54,9 +56,9 @@ func TestInvalidRequests(t *testing.T) {
 }
 
 func TestEventMutationsAndInclusiveListing(t *testing.T) {
-	pool := postgres.Open(t)
-	e := testRouter(pool)
-	checkpoint := createCheckpoint(t, pool)
+	store := memory.New()
+	e := testRouter(store)
+	checkpoint := createCheckpoint(t, store)
 
 	input := `{"id":999,"title":"Vacation","type":"vacation","start":"2026-09-10","end":"2026-09-12","status":"approved","allDay":false}`
 	body := request(t, e, http.MethodPost, "/events", input, http.StatusOK)
@@ -65,16 +67,19 @@ func TestEventMutationsAndInclusiveListing(t *testing.T) {
 	if event.ID <= 0 || event.ID == 999 || event.Type != "vacation" || event.Status != "new" || !event.AllDay {
 		t.Fatalf("unexpected created event %s", body)
 	}
-	assertCheckpoint(t, pool, pgtype.Int8{})
+	assertCheckpoint(t, store, pgtype.Int8{})
 
-	var holidayID int64
-	err := pool.QueryRow(t.Context(), `
-		INSERT INTO event (title, type, status, start_date, end_date) VALUES ('Holiday', 'HOLIDAY', 'APPROVED', '2026-09-13', '2026-09-13')
-		RETURNING id
-	`).Scan(&holidayID)
+	holidayDate := pgtype.Date{Time: time.Date(2026, 9, 13, 0, 0, 0, 0, time.UTC), Valid: true}
+	holiday, err := store.CreateEvent(t.Context(), db.CreateEventParams{
+		Title:     pgtype.Text{String: "Holiday", Valid: true},
+		Type:      pgtype.Text{String: "HOLIDAY", Valid: true},
+		Status:    pgtype.Text{String: "APPROVED", Valid: true},
+		StartDate: holidayDate, EndDate: holidayDate, AllDay: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	holidayID := holiday.ID
 	body = request(t, e, http.MethodGet, "/events?from=2026-09-12&to=2026-09-13", "", http.StatusOK)
 	var events []eventResponse
 	decodeResponse(t, body, &events)
@@ -87,13 +92,16 @@ func TestEventMutationsAndInclusiveListing(t *testing.T) {
 		t.Fatalf("empty event list = %s", body)
 	}
 
-	reinstateCheckpoint(t, pool, checkpoint)
+	if err := store.AdvanceSnapshot(t.Context(), checkpoint); err != nil {
+		t.Fatal(err)
+	}
 	holidayPath := fmt.Sprintf("/events/%d", holidayID)
 	request(t, e, http.MethodPut, holidayPath, input, http.StatusBadRequest)
 	request(t, e, http.MethodDelete, holidayPath, "", http.StatusBadRequest)
-	assertCheckpoint(t, pool, pgtype.Int8{Int64: checkpoint, Valid: true})
+	assertCheckpoint(t, store, pgtype.Int8{Int64: checkpoint, Valid: true})
 
-	if _, err := pool.Exec(t.Context(), "UPDATE event SET status = 'APPROVED' WHERE id = $1", event.ID); err != nil {
+	// Seed a previously approved event; approval is not a user-facing mutation.
+	if err := store.SetEventStatus(t.Context(), event.ID, pgtype.Text{String: "APPROVED", Valid: true}); err != nil {
 		t.Fatal(err)
 	}
 	path := fmt.Sprintf("/events/%d", event.ID)
@@ -105,13 +113,15 @@ func TestEventMutationsAndInclusiveListing(t *testing.T) {
 		changed.Title == nil || *changed.Title != "Leave" || changed.Start == nil || *changed.Start != "2027-01-11" {
 		t.Fatalf("unexpected updated event %s", body)
 	}
-	assertCheckpoint(t, pool, pgtype.Int8{})
+	assertCheckpoint(t, store, pgtype.Int8{})
 
-	reinstateCheckpoint(t, pool, checkpoint)
+	if err := store.AdvanceSnapshot(t.Context(), checkpoint); err != nil {
+		t.Fatal(err)
+	}
 	if body := request(t, e, http.MethodDelete, path, "", http.StatusOK); body != "" {
 		t.Fatalf("delete returned an unexpected body %s", body)
 	}
-	assertCheckpoint(t, pool, pgtype.Int8{})
+	assertCheckpoint(t, store, pgtype.Int8{})
 	request(t, e, http.MethodPut, path, update, http.StatusNotFound)
 	request(t, e, http.MethodDelete, path, "", http.StatusNotFound)
 	body = request(t, e, http.MethodGet, "/events", "", http.StatusOK)
@@ -122,9 +132,9 @@ func TestEventMutationsAndInclusiveListing(t *testing.T) {
 }
 
 func TestHistoricalEventRecalculatesWorkdayBalance(t *testing.T) {
-	pool := postgres.Open(t)
-	e := testRouter(pool)
-	worklog.Register(e, pool, time.UTC)
+	store := memory.New()
+	e := testRouter(store)
+	worklog.Register(e, store, time.UTC)
 
 	now := time.Now().UTC()
 	daysSinceMonday := (int(now.Weekday()) + 6) % 7
@@ -167,9 +177,9 @@ func assertWorkday(t *testing.T, e *echo.Echo, monthPath, date, balance string, 
 	t.Fatalf("no workday for %s in %s", date, body)
 }
 
-func testRouter(pool *pgxpool.Pool) *echo.Echo {
+func testRouter(store db.Store) *echo.Echo {
 	e := httpapi.New(slog.New(slog.NewTextHandler(io.Discard, nil)), time.UTC)
-	Register(e, pool)
+	Register(e, store)
 	return e
 }
 
@@ -192,35 +202,28 @@ func decodeResponse(t *testing.T, body string, response any) {
 	}
 }
 
-func createCheckpoint(t *testing.T, pool *pgxpool.Pool) int64 {
+func createCheckpoint(t *testing.T, store db.Store) int64 {
 	t.Helper()
-	var id int64
-	err := pool.QueryRow(t.Context(), "INSERT INTO workday (date) VALUES ('2026-09-12') RETURNING id").Scan(&id)
+	day, err := store.CreateWorkday(t.Context(), pgtype.Date{Time: time.Date(2026, 9, 12, 0, 0, 0, 0, time.UTC), Valid: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reinstateCheckpoint(t, pool, id)
-	return id
-}
-
-func reinstateCheckpoint(t *testing.T, pool *pgxpool.Pool, id int64) {
-	t.Helper()
-	_, err := pool.Exec(t.Context(), `
-		INSERT INTO snapshot (id, workday_id) VALUES (1, $1)
-		ON CONFLICT (id) DO UPDATE SET workday_id = EXCLUDED.workday_id
-	`, id)
-	if err != nil {
+	if err := store.AdvanceSnapshot(t.Context(), day.ID); err != nil {
 		t.Fatal(err)
 	}
+	return day.ID
 }
 
-func assertCheckpoint(t *testing.T, pool *pgxpool.Pool, want pgtype.Int8) {
+func assertCheckpoint(t *testing.T, store db.Store, want pgtype.Int8) {
 	t.Helper()
-	var got pgtype.Int8
-	if err := pool.QueryRow(t.Context(), "SELECT workday_id FROM snapshot WHERE id = 1").Scan(&got); err != nil {
-		t.Fatal(err)
+	day, err := store.GetSnapshotWorkday(t.Context())
+	if !want.Valid {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("expected no checkpoint, got %+v and %v", day, err)
+		}
+		return
 	}
-	if got != want {
-		t.Fatalf("snapshot workday_id = %+v, want %+v", got, want)
+	if err != nil || day.ID != want.Int64 {
+		t.Fatalf("expected checkpoint %d, got %+v and %v", want.Int64, day, err)
 	}
 }

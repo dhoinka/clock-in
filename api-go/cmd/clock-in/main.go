@@ -13,6 +13,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/events"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
 	"github.com/dhoinka/clock-in/api-go/internal/settings"
@@ -37,13 +38,13 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return errors.New("DATABASE_URL is required")
 	}
 
-	timeZone := os.Getenv("CLOCK_IN_TIME_ZONE")
+	timeZone := os.Getenv("TIME_ZONE")
 	if timeZone == "" {
 		timeZone = "Europe/Berlin"
 	}
 	location, err := time.LoadLocation(timeZone)
 	if err != nil {
-		return fmt.Errorf("load CLOCK_IN_TIME_ZONE: %w", err)
+		return fmt.Errorf("load TIME_ZONE: %w", err)
 	}
 
 	startup, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -80,9 +81,10 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	defer listener.Close()
 
 	e := httpapi.New(logger, location)
-	worklog.Register(e, pool, location)
-	events.Register(e, pool)
-	settings.Register(e, pool)
+	store := db.NewStore(pool)
+	worklog.Register(e, store, location)
+	events.Register(e, store)
+	settings.Register(e, store)
 	server := &http.Server{
 		Handler:           e,
 		ReadHeaderTimeout: 5 * time.Second,

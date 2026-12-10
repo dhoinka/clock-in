@@ -6,12 +6,11 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // WithWorklogTx serializes operations that read or change the balance checkpoint.
-func WithWorklogTx(ctx context.Context, pool *pgxpool.Pool, run func(*Queries) error) error {
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+func (s *postgresStore) WithWorklogTx(ctx context.Context, run func(WorklogQueries) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		queries := New(tx)
 		if err := queries.lockWorklog(ctx); err != nil {
 			return fmt.Errorf("lock worklog: %w", err)

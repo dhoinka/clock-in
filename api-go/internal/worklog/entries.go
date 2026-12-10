@@ -35,7 +35,7 @@ func (h routes) listEntries(c *echo.Context) error {
 	if c.QueryParam("type") == "correction" {
 		entryType = correction
 	}
-	rows, err := db.New(h.pool).ListTimeEntriesByType(c.Request().Context(), entryType)
+	rows, err := h.store.ListTimeEntriesByType(c.Request().Context(), entryType)
 	if err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func (h routes) replaceEntries(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return h.respond(c, func(ctx context.Context, q *db.Queries, now time.Time) (any, error) {
+	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, now time.Time) (any, error) {
 		return replaceDayEntries(ctx, q, date, entries, now)
 	})
 }
@@ -65,12 +65,12 @@ func (h routes) deleteEntry(c *echo.Context) error {
 	if err != nil {
 		return httpapi.BadRequest("Invalid entry id")
 	}
-	return h.respond(c, func(ctx context.Context, q *db.Queries, now time.Time) (any, error) {
+	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, now time.Time) (any, error) {
 		return nil, removeEntry(ctx, q, id, now)
 	})
 }
 
-func replaceDayEntries(ctx context.Context, q *db.Queries, date time.Time, entries []db.CreateTimeEntryParams, now time.Time) (workdayResponse, error) {
+func replaceDayEntries(ctx context.Context, q db.WorklogQueries, date time.Time, entries []db.CreateTimeEntryParams, now time.Time) (workdayResponse, error) {
 	if err := q.InvalidateSnapshotFrom(ctx, asDate(date)); err != nil {
 		return workdayResponse{}, err
 	}
@@ -105,7 +105,7 @@ func replaceDayEntries(ctx context.Context, q *db.Queries, date time.Time, entri
 	return toWorkdayResponse(day, saved, schedule.isWorkday(date)), nil
 }
 
-func removeEntry(ctx context.Context, q *db.Queries, id int64, now time.Time) error {
+func removeEntry(ctx context.Context, q db.WorklogQueries, id int64, now time.Time) error {
 	if err := q.InvalidateSnapshot(ctx); err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ func removeEntry(ctx context.Context, q *db.Queries, id int64, now time.Time) er
 	return recalculate(ctx, q, now)
 }
 
-func entriesByWorkday(ctx context.Context, q *db.Queries, days []db.Workday) (map[int64][]db.TimeEntry, error) {
+func entriesByWorkday(ctx context.Context, q db.WorklogQueries, days []db.Workday) (map[int64][]db.TimeEntry, error) {
 	entriesByID := make(map[int64][]db.TimeEntry)
 	if len(days) == 0 {
 		return entriesByID, nil

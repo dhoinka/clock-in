@@ -10,7 +10,6 @@ import (
 	"github.com/dhoinka/clock-in/api-go/internal/duration"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 )
 
@@ -35,7 +34,7 @@ func toSettingsDTO(setting db.Setting) settingsDTO {
 }
 
 func (h *handler) getSettings(c *echo.Context) error {
-	setting, err := Current(c.Request().Context(), db.New(h.pool))
+	setting, err := Current(c.Request().Context(), h.store)
 	if err != nil {
 		return err
 	}
@@ -61,7 +60,7 @@ func (h *handler) updateSettings(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 	var setting db.Setting
-	err := db.WithWorklogTx(ctx, h.pool, func(queries *db.Queries) error {
+	err := h.store.WithWorklogTx(ctx, func(queries db.WorklogQueries) error {
 		current, err := Current(ctx, queries)
 		if err != nil {
 			return err
@@ -88,17 +87,17 @@ func (h *handler) updateSettings(c *echo.Context) error {
 }
 
 type handler struct {
-	pool *pgxpool.Pool
+	store db.Store
 }
 
-func Register(e *echo.Echo, pool *pgxpool.Pool) {
-	h := handler{pool: pool}
+func Register(e *echo.Echo, store db.Store) {
+	h := handler{store: store}
 	e.GET("/settings", h.getSettings)
 	e.PUT("/settings", h.updateSettings)
 }
 
 // Current initializes the default settings when the singleton is absent.
-func Current(ctx context.Context, q *db.Queries) (db.Setting, error) {
+func Current(ctx context.Context, q db.WorklogQueries) (db.Setting, error) {
 	setting, err := q.GetStoredSetting(ctx)
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return setting, err
