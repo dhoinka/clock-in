@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
-	"github.com/dhoinka/clock-in/api-go/internal/testdb"
+	"github.com/dhoinka/clock-in/api-go/internal/testsupport/postgres"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
@@ -44,7 +44,7 @@ func TestInvalidSettings(t *testing.T) {
 }
 
 func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
-	pool := testdb.Open(t)
+	pool := postgres.Open(t)
 	e := testRouter(pool)
 	checkpoint := createCheckpoint(t, pool)
 

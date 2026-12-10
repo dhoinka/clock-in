@@ -14,7 +14,7 @@ import (
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
-	"github.com/dhoinka/clock-in/api-go/internal/testdb"
+	"github.com/dhoinka/clock-in/api-go/internal/testsupport/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -181,7 +181,7 @@ func TestRolloverChargesBlankAndOpenDaysAndKeepsFutureBookingsProjected(t *testi
 
 func setupRoutes(t *testing.T, now func() time.Time) (http.Handler, *db.Queries) {
 	t.Helper()
-	pool := testdb.Open(t)
+	pool := postgres.Open(t)
 	location, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)

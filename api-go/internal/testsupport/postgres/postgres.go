@@ -1,5 +1,5 @@
-// Package testdb provisions isolated PostgreSQL schemas for integration tests.
-package testdb
+// Package postgres provisions isolated PostgreSQL schemas for integration tests.
+package postgres
 
 import (
 	"context"

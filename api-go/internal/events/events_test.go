@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
-	"github.com/dhoinka/clock-in/api-go/internal/testdb"
+	"github.com/dhoinka/clock-in/api-go/internal/testsupport/postgres"
 	"github.com/dhoinka/clock-in/api-go/internal/worklog"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -54,7 +54,7 @@ func TestInvalidRequests(t *testing.T) {
 }
 
 func TestEventMutationsAndInclusiveListing(t *testing.T) {
-	pool := testdb.Open(t)
+	pool := postgres.Open(t)
 	e := testRouter(pool)
 	checkpoint := createCheckpoint(t, pool)
 
@@ -122,7 +122,7 @@ func TestEventMutationsAndInclusiveListing(t *testing.T) {
 }
 
 func TestHistoricalEventRecalculatesWorkdayBalance(t *testing.T) {
-	pool := testdb.Open(t)
+	pool := postgres.Open(t)
 	e := testRouter(pool)
 	worklog.Register(e, pool, time.UTC)
 
