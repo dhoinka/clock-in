@@ -334,7 +334,6 @@ credentials.json
 *.cer
 
 # Database exports
-*.sql
 *.dump
 *.bak
 *.sqlite

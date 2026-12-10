@@ -4,13 +4,12 @@ package testdb
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	migrations "github.com/dhoinka/clock-in/api-go/sql"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -22,7 +21,6 @@ func Open(t testing.TB) *pgxpool.Pool {
 	if url == "" {
 		t.Skip("set CLOCK_IN_TEST_DATABASE_URL to run PostgreSQL integration tests")
 	}
-	schema := loadSchema(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	admin, err := pgxpool.New(ctx, url)
@@ -53,30 +51,8 @@ func Open(t testing.TB) *pgxpool.Pool {
 		t.Fatalf("open isolated PostgreSQL test pool: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, string(schema)); err != nil {
-		t.Fatalf("load PostgreSQL test schema: %v", err)
+	if err := migrations.Up(ctx, pool); err != nil {
+		t.Fatalf("migrate PostgreSQL test schema: %v", err)
 	}
 	return pool
-}
-
-func loadSchema(t testing.TB) []byte {
-	t.Helper()
-	directory, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("find working directory: %v", err)
-	}
-	for {
-		schema, err := os.ReadFile(filepath.Join(directory, "sql", "schema.sql"))
-		if err == nil {
-			return schema
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("read PostgreSQL schema: %v", err)
-		}
-		parent := filepath.Dir(directory)
-		if parent == directory {
-			t.Fatal("could not find sql/schema.sql in the module")
-		}
-		directory = parent
-	}
 }

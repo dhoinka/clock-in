@@ -17,6 +17,7 @@ import (
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
 	"github.com/dhoinka/clock-in/api-go/internal/settings"
 	"github.com/dhoinka/clock-in/api-go/internal/worklog"
+	migrations "github.com/dhoinka/clock-in/api-go/sql"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -61,6 +62,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("connect to database: %w", err)
 	}
 	cancel()
+	migrationCtx, stopMigration := context.WithTimeout(ctx, time.Minute)
+	err = migrations.Up(migrationCtx, pool)
+	stopMigration()
+	if err != nil {
+		return fmt.Errorf("migrate database: %w", err)
+	}
 
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {

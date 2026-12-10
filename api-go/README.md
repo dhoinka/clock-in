@@ -4,7 +4,9 @@ This service implements the worklog, events, and settings API using Echo v5, sql
 
 ## Run locally
 
-Use Go 1.25 or newer and a PostgreSQL database that already has the Kotlin API's Liquibase schema. The service reads persisted holidays from the same events table. Holiday synchronization and development seed jobs are outside this port.
+Use Go 1.25 or newer and PostgreSQL. On startup, Goose applies the embedded SQL migrations before the API listens. Begin with an empty database or one already managed by Goose.
+
+The service reads persisted holidays from the events table. Holiday synchronization and development seed jobs are outside this port.
 
 From `api-go/`:
 
@@ -30,4 +32,4 @@ sqlc generate
 go test ./...
 ```
 
-The SQL schema supplied to sqlc describes the existing database. It is an input to code generation. For PostgreSQL integration tests, set `CLOCK_IN_TEST_DATABASE_URL` to a test database where the connecting role can create and drop isolated schemas.
+Add new numbered SQL migrations under `sql/migrations/` rather than editing applied migrations. sqlc reads those same files. For PostgreSQL integration tests, set `CLOCK_IN_TEST_DATABASE_URL` to a test database where the connecting role can create and drop isolated schemas; those tests run the same migrations as startup.
