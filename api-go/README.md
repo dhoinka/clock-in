@@ -12,7 +12,7 @@ From `api-go/`:
 
 ```sh
 export DATABASE_URL='postgres://postgres:password@localhost:5432/postgres'
-go run .
+go run ./cmd/clock-in
 ```
 
 `HTTP_ADDR` defaults to `:8080`. `CLOCK_IN_TIME_ZONE` defaults to `Europe/Berlin`, matching the Kotlin API, and controls today's date and wall-clock timestamps. Set it to the same zone used by the existing Kotlin deployment.
