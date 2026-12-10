@@ -12,13 +12,12 @@ import (
 
 type routes struct {
 	queries  db.WorklogQueries
-	transact func(context.Context, func(db.WorklogQueries) error) error
 	location *time.Location
 	now      func() time.Time
 }
 
-func Register(e *echo.Echo, queries db.WorklogQueries, transact func(context.Context, func(db.WorklogQueries) error) error, location *time.Location) {
-	registerRoutes(e, routes{queries: queries, transact: transact, location: location, now: time.Now})
+func Register(e *echo.Echo, queries db.WorklogQueries, location *time.Location) {
+	registerRoutes(e, routes{queries: queries, location: location, now: time.Now})
 }
 
 func registerRoutes(e *echo.Echo, h routes) {
@@ -34,15 +33,10 @@ func registerRoutes(e *echo.Echo, h routes) {
 
 func (h routes) respond(c *echo.Context, run func(context.Context, db.WorklogQueries, time.Time) (any, error)) error {
 	ctx := c.Request().Context()
-	var body any
-	err := h.transact(ctx, func(q db.WorklogQueries) error {
-		var err error
-		local := h.now().In(h.location)
-		// The database and API store local clock readings as timestamps without a time zone.
-		now := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), local.Nanosecond(), time.UTC)
-		body, err = run(ctx, q, now)
-		return err
-	})
+	local := h.now().In(h.location)
+	// The database and API store local clock readings as timestamps without a time zone.
+	now := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), local.Nanosecond(), time.UTC)
+	body, err := run(ctx, h.queries, now)
 	if err != nil {
 		return err
 	}

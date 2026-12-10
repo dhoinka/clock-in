@@ -58,7 +58,9 @@ func TestHistoricalEntriesRecalculateAndAdvanceCheckpoint(t *testing.T) {
 	}
 	expectCheckpoint(t, queries, "2026-09-08", -8*time.Hour)
 	call(t, api, http.MethodDelete, entryPath, "", http.StatusNotFound)
-	expectCheckpoint(t, queries, "2026-09-08", -8*time.Hour)
+	if _, err := queries.GetSnapshotWorkday(t.Context()); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("expected the checkpoint to remain invalidated after a missing entry: %v", err)
+	}
 	call(t, api, http.MethodDelete, "/workdays", "", http.StatusOK)
 	if _, err := queries.GetSnapshotWorkday(t.Context()); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("delete all left a checkpoint: %v", err)
@@ -121,37 +123,6 @@ func TestMonthIncludesEveryDateAndUsesStoredEvents(t *testing.T) {
 	call(t, api, http.MethodGet, "/workdays/2026-13", "", http.StatusBadRequest)
 }
 
-func TestSimultaneousClockActionsUseTransactionBoundary(t *testing.T) {
-	t.Parallel()
-	now := fixedTime(t, "2026-09-08T06:00:00Z")
-	api, _ := setupRoutes(t, func() time.Time { return now })
-	start := make(chan struct{})
-	responses := make(chan *httptest.ResponseRecorder, 2)
-	for range 2 {
-		go func() {
-			<-start
-			response := httptest.NewRecorder()
-			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/status", nil)
-			api.ServeHTTP(response, request)
-			responses <- response
-		}()
-	}
-	close(start)
-	checkedIn := 0
-	for range 2 {
-		response := <-responses
-		if response.Code != http.StatusOK {
-			t.Fatalf("clock action failed: %s", response.Body)
-		}
-		if decode[statusResponse](t, response.Body.String()).CheckedIn {
-			checkedIn++
-		}
-	}
-	entries := decode[[]entryResponse](t, call(t, api, http.MethodGet, "/entries", "", http.StatusOK))
-	if checkedIn != 1 || len(entries) != 1 || entries[0].End == nil {
-		t.Fatalf("expected one check-in and one check-out on a single entry, got %d check-ins and %+v", checkedIn, entries)
-	}
-}
 
 func TestRolloverChargesBlankAndOpenDaysAndKeepsFutureBookingsProjected(t *testing.T) {
 	t.Parallel()
@@ -188,7 +159,7 @@ func setupRoutes(t *testing.T, now func() time.Time) (http.Handler, db.WorklogQu
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	e := httpapi.New(logger, location)
-	registerRoutes(e, routes{queries: store, transact: store.WithWorklogTx, location: location, now: now})
+	registerRoutes(e, routes{queries: store, location: location, now: now})
 	return e, store
 }
 

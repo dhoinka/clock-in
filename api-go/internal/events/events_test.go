@@ -1,7 +1,6 @@
 package events
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,7 +22,7 @@ import (
 )
 
 func TestInvalidRequests(t *testing.T) {
-	e := testRouter(nil, nil)
+	e := testRouter(nil)
 	tests := []struct {
 		method  string
 		path    string
@@ -58,7 +57,7 @@ func TestInvalidRequests(t *testing.T) {
 
 func TestEventMutationsAndInclusiveListing(t *testing.T) {
 	store := memory.New()
-	e := testRouter(store, store.WithWorklogTx)
+	e := testRouter(store)
 	checkpoint := createCheckpoint(t, store)
 
 	input := `{"id":999,"title":"Vacation","type":"vacation","start":"2026-09-10","end":"2026-09-12","status":"approved","allDay":false}`
@@ -134,8 +133,8 @@ func TestEventMutationsAndInclusiveListing(t *testing.T) {
 
 func TestHistoricalEventRecalculatesWorkdayBalance(t *testing.T) {
 	store := memory.New()
-	e := testRouter(store, store.WithWorklogTx)
-	worklog.Register(e, store, store.WithWorklogTx, time.UTC)
+	e := testRouter(store)
+	worklog.Register(e, store, time.UTC)
 
 	now := time.Now().UTC()
 	daysSinceMonday := (int(now.Weekday()) + 6) % 7
@@ -178,9 +177,9 @@ func assertWorkday(t *testing.T, e *echo.Echo, monthPath, date, balance string, 
 	t.Fatalf("no workday for %s in %s", date, body)
 }
 
-func testRouter(queries db.WorklogQueries, transact func(context.Context, func(db.WorklogQueries) error) error) *echo.Echo {
+func testRouter(queries db.WorklogQueries) *echo.Echo {
 	e := httpapi.New(slog.New(slog.NewTextHandler(io.Discard, nil)), time.UTC)
-	Register(e, queries, transact)
+	Register(e, queries)
 	return e
 }
 

@@ -59,27 +59,22 @@ func (h *handler) updateSettings(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	var setting db.Setting
-	err := h.transact(ctx, func(queries db.WorklogQueries) error {
-		current, err := Current(ctx, queries)
-		if err != nil {
-			return err
-		}
-		update := db.UpdateSettingParams{
-			WorkingHours: int64(workingHours),
-			BreakTime:    int64(breakTime),
-			WorkingDays:  *request.WorkingDays,
-		}
-		if current.WorkingHours == update.WorkingHours && current.BreakTime == update.BreakTime && current.WorkingDays == update.WorkingDays {
-			setting = current
-			return nil
-		}
-		if err := queries.InvalidateSnapshot(ctx); err != nil {
-			return err
-		}
-		setting, err = queries.UpdateSetting(ctx, update)
+	current, err := Current(ctx, h.queries)
+	if err != nil {
 		return err
-	})
+	}
+	update := db.UpdateSettingParams{
+		WorkingHours: int64(workingHours),
+		BreakTime:    int64(breakTime),
+		WorkingDays:  *request.WorkingDays,
+	}
+	if current.WorkingHours == update.WorkingHours && current.BreakTime == update.BreakTime && current.WorkingDays == update.WorkingDays {
+		return c.JSON(http.StatusOK, toSettingsDTO(current))
+	}
+	if err := h.queries.InvalidateSnapshot(ctx); err != nil {
+		return err
+	}
+	setting, err := h.queries.UpdateSetting(ctx, update)
 	if err != nil {
 		return err
 	}
@@ -87,12 +82,11 @@ func (h *handler) updateSettings(c *echo.Context) error {
 }
 
 type handler struct {
-	queries  db.WorklogQueries
-	transact func(context.Context, func(db.WorklogQueries) error) error
+	queries db.WorklogQueries
 }
 
-func Register(e *echo.Echo, queries db.WorklogQueries, transact func(context.Context, func(db.WorklogQueries) error) error) {
-	h := handler{queries: queries, transact: transact}
+func Register(e *echo.Echo, queries db.WorklogQueries) {
+	h := handler{queries: queries}
 	e.GET("/settings", h.getSettings)
 	e.PUT("/settings", h.updateSettings)
 }

@@ -7,7 +7,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
@@ -17,7 +16,6 @@ import (
 
 type Store struct {
 	*records
-	mu sync.Mutex
 }
 
 type records struct {
@@ -35,21 +33,6 @@ func New() *Store {
 		entries: make(map[int64]db.TimeEntry),
 		events:  make(map[int64]db.Event),
 	}}
-}
-
-// WithWorklogTx commits the test data only after the callback succeeds.
-func (s *Store) WithWorklogTx(_ context.Context, run func(db.WorklogQueries) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	pending := *s.records
-	pending.days = maps.Clone(pending.days)
-	pending.entries = maps.Clone(pending.entries)
-	pending.events = maps.Clone(pending.events)
-	if err := run(&pending); err != nil {
-		return err
-	}
-	*s.records = pending
-	return nil
 }
 
 func (r *records) newID() int64 {

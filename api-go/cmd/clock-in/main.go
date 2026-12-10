@@ -19,7 +19,6 @@ import (
 	"github.com/dhoinka/clock-in/api-go/internal/settings"
 	"github.com/dhoinka/clock-in/api-go/internal/worklog"
 	migrations "github.com/dhoinka/clock-in/api-go/sql"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -83,26 +82,16 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 	e := httpapi.New(logger, location)
 	queries := db.New(pool)
-	transact := func(ctx context.Context, run func(db.WorklogQueries) error) error {
-		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-			q := queries.WithTx(tx)
-			// Hold the snapshot row lock through commit to serialize balance updates.
-			_, err := q.LockSnapshot(ctx)
-			if errors.Is(err, pgx.ErrNoRows) {
-				if err := q.EnsureSnapshot(ctx); err != nil {
-					return fmt.Errorf("initialize worklog snapshot: %w", err)
-				}
-				_, err = q.LockSnapshot(ctx)
-			}
-			if err != nil {
-				return fmt.Errorf("lock worklog snapshot: %w", err)
-			}
-			return run(q)
-		})
+	snapshotCtx, stopSnapshot := context.WithTimeout(ctx, 10*time.Second)
+	err = queries.EnsureSnapshot(snapshotCtx)
+	stopSnapshot()
+	if err != nil {
+		return fmt.Errorf("initialize worklog snapshot: %w", err)
 	}
-	worklog.Register(e, queries, transact, location)
-	events.Register(e, queries, transact)
-	settings.Register(e, queries, transact)
+
+	worklog.Register(e, queries, location)
+	events.Register(e, queries)
+	settings.Register(e, queries)
 	server := &http.Server{
 		Handler:           e,
 		ReadHeaderTimeout: 5 * time.Second,

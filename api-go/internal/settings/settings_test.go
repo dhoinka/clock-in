@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,7 +20,7 @@ import (
 )
 
 func TestInvalidSettings(t *testing.T) {
-	e := testRouter(nil, nil)
+	e := testRouter(nil)
 	tests := []struct {
 		method  string
 		path    string
@@ -48,7 +47,7 @@ func TestInvalidSettings(t *testing.T) {
 
 func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
 	store := memory.New()
-	e := testRouter(store, store.WithWorklogTx)
+	e := testRouter(store)
 	checkpoint := createCheckpoint(t, store)
 
 	body := request(t, e, http.MethodGet, "/settings", "", http.StatusOK)
@@ -87,9 +86,9 @@ func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
 	}
 }
 
-func testRouter(queries db.WorklogQueries, transact func(context.Context, func(db.WorklogQueries) error) error) *echo.Echo {
+func testRouter(queries db.WorklogQueries) *echo.Echo {
 	e := httpapi.New(slog.New(slog.NewTextHandler(io.Discard, nil)), time.UTC)
-	Register(e, queries, transact)
+	Register(e, queries)
 	return e
 }
 

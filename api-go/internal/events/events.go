@@ -18,12 +18,11 @@ import (
 )
 
 type handler struct {
-	queries  db.WorklogQueries
-	transact func(context.Context, func(db.WorklogQueries) error) error
+	queries db.WorklogQueries
 }
 
-func Register(e *echo.Echo, queries db.WorklogQueries, transact func(context.Context, func(db.WorklogQueries) error) error) {
-	h := &handler{queries: queries, transact: transact}
+func Register(e *echo.Echo, queries db.WorklogQueries) {
+	h := &handler{queries: queries}
 	e.GET("/events", h.listEvents)
 	e.POST("/events", h.createEvent)
 	e.PUT("/events/:id", h.updateEvent)
@@ -156,21 +155,16 @@ func (h *handler) createEvent(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	var event db.Event
-	err = h.transact(ctx, func(queries db.WorklogQueries) error {
-		if err := queries.InvalidateSnapshot(ctx); err != nil {
-			return err
-		}
-		var createErr error
-		event, createErr = queries.CreateEvent(ctx, db.CreateEventParams{
-			Title:     pgtype.Text{String: request.Title, Valid: true},
-			Type:      pgtype.Text{String: strings.ToUpper(request.Type), Valid: true},
-			Status:    pgtype.Text{String: "NEW", Valid: true},
-			StartDate: start,
-			EndDate:   end,
-			AllDay:    true,
-		})
-		return createErr
+	if err := h.queries.InvalidateSnapshot(ctx); err != nil {
+		return err
+	}
+	event, err := h.queries.CreateEvent(ctx, db.CreateEventParams{
+		Title:     pgtype.Text{String: request.Title, Valid: true},
+		Type:      pgtype.Text{String: strings.ToUpper(request.Type), Valid: true},
+		Status:    pgtype.Text{String: "NEW", Valid: true},
+		StartDate: start,
+		EndDate:   end,
+		AllDay:    true,
 	})
 	if err != nil {
 		return err
@@ -193,24 +187,19 @@ func (h *handler) updateEvent(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	var event db.Event
-	err = h.transact(ctx, func(queries db.WorklogQueries) error {
-		if err := checkEditableEvent(ctx, queries, id); err != nil {
-			return err
-		}
-		if err := queries.InvalidateSnapshot(ctx); err != nil {
-			return err
-		}
-		var updateErr error
-		event, updateErr = queries.UpdateEvent(ctx, db.UpdateEventParams{
-			ID:        id,
-			Title:     pgtype.Text{String: request.Title, Valid: true},
-			Type:      pgtype.Text{String: strings.ToUpper(request.Type), Valid: true},
-			StartDate: start,
-			EndDate:   end,
-			AllDay:    true,
-		})
-		return updateErr
+	if err := checkEditableEvent(ctx, h.queries, id); err != nil {
+		return err
+	}
+	if err := h.queries.InvalidateSnapshot(ctx); err != nil {
+		return err
+	}
+	event, err := h.queries.UpdateEvent(ctx, db.UpdateEventParams{
+		ID:        id,
+		Title:     pgtype.Text{String: request.Title, Valid: true},
+		Type:      pgtype.Text{String: strings.ToUpper(request.Type), Valid: true},
+		StartDate: start,
+		EndDate:   end,
+		AllDay:    true,
 	})
 	if err != nil {
 		return err
@@ -225,17 +214,13 @@ func (h *handler) deleteEvent(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	err = h.transact(ctx, func(queries db.WorklogQueries) error {
-		if err := checkEditableEvent(ctx, queries, id); err != nil {
-			return err
-		}
-		if err := queries.InvalidateSnapshot(ctx); err != nil {
-			return err
-		}
-		_, err := queries.DeleteEvent(ctx, id)
+	if err := checkEditableEvent(ctx, h.queries, id); err != nil {
 		return err
-	})
-	if err != nil {
+	}
+	if err := h.queries.InvalidateSnapshot(ctx); err != nil {
+		return err
+	}
+	if _, err := h.queries.DeleteEvent(ctx, id); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusOK)
