@@ -18,11 +18,12 @@ import (
 )
 
 type handler struct {
-	store db.Store
+	queries  db.WorklogQueries
+	transact func(context.Context, func(db.WorklogQueries) error) error
 }
 
-func Register(e *echo.Echo, store db.Store) {
-	h := &handler{store: store}
+func Register(e *echo.Echo, queries db.WorklogQueries, transact func(context.Context, func(db.WorklogQueries) error) error) {
+	h := &handler{queries: queries, transact: transact}
 	e.GET("/events", h.listEvents)
 	e.POST("/events", h.createEvent)
 	e.PUT("/events/:id", h.updateEvent)
@@ -123,7 +124,7 @@ func (h *handler) listEvents(c *echo.Context) error {
 	var err error
 	switch {
 	case from == "" && to == "":
-		events, err = h.store.ListEvents(ctx)
+		events, err = h.queries.ListEvents(ctx)
 	case from == "" || to == "":
 		return httpapi.BadRequest("Both from and to dates are required when filtering events")
 	default:
@@ -131,7 +132,7 @@ func (h *handler) listEvents(c *echo.Context) error {
 		if dateErr != nil {
 			return dateErr
 		}
-		events, err = h.store.ListEventsOverlapping(ctx, db.ListEventsOverlappingParams{StartDate: start, EndDate: end})
+		events, err = h.queries.ListEventsOverlapping(ctx, db.ListEventsOverlappingParams{StartDate: start, EndDate: end})
 	}
 	if err != nil {
 		return err
@@ -156,7 +157,7 @@ func (h *handler) createEvent(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 	var event db.Event
-	err = h.store.WithWorklogTx(ctx, func(queries db.WorklogQueries) error {
+	err = h.transact(ctx, func(queries db.WorklogQueries) error {
 		if err := queries.InvalidateSnapshot(ctx); err != nil {
 			return err
 		}
@@ -193,7 +194,7 @@ func (h *handler) updateEvent(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 	var event db.Event
-	err = h.store.WithWorklogTx(ctx, func(queries db.WorklogQueries) error {
+	err = h.transact(ctx, func(queries db.WorklogQueries) error {
 		if err := checkEditableEvent(ctx, queries, id); err != nil {
 			return err
 		}
@@ -224,7 +225,7 @@ func (h *handler) deleteEvent(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	err = h.store.WithWorklogTx(ctx, func(queries db.WorklogQueries) error {
+	err = h.transact(ctx, func(queries db.WorklogQueries) error {
 		if err := checkEditableEvent(ctx, queries, id); err != nil {
 			return err
 		}

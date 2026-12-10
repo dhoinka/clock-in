@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,7 +21,7 @@ import (
 )
 
 func TestInvalidSettings(t *testing.T) {
-	e := testRouter(nil)
+	e := testRouter(nil, nil)
 	tests := []struct {
 		method  string
 		path    string
@@ -47,7 +48,7 @@ func TestInvalidSettings(t *testing.T) {
 
 func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
 	store := memory.New()
-	e := testRouter(store)
+	e := testRouter(store, store.WithWorklogTx)
 	checkpoint := createCheckpoint(t, store)
 
 	body := request(t, e, http.MethodGet, "/settings", "", http.StatusOK)
@@ -86,9 +87,9 @@ func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
 	}
 }
 
-func testRouter(store db.Store) *echo.Echo {
+func testRouter(queries db.WorklogQueries, transact func(context.Context, func(db.WorklogQueries) error) error) *echo.Echo {
 	e := httpapi.New(slog.New(slog.NewTextHandler(io.Discard, nil)), time.UTC)
-	Register(e, store)
+	Register(e, queries, transact)
 	return e
 }
 
@@ -111,7 +112,7 @@ func decodeResponse(t *testing.T, body string, response any) {
 	}
 }
 
-func createCheckpoint(t *testing.T, store db.Store) int64 {
+func createCheckpoint(t *testing.T, store db.WorklogQueries) int64 {
 	t.Helper()
 	day, err := store.CreateWorkday(t.Context(), pgtype.Date{Time: time.Date(2026, 9, 12, 0, 0, 0, 0, time.UTC), Valid: true})
 	if err != nil {
@@ -123,7 +124,7 @@ func createCheckpoint(t *testing.T, store db.Store) int64 {
 	return day.ID
 }
 
-func assertCheckpoint(t *testing.T, store db.Store, want pgtype.Int8) {
+func assertCheckpoint(t *testing.T, store db.WorklogQueries, want pgtype.Int8) {
 	t.Helper()
 	day, err := store.GetSnapshotWorkday(t.Context())
 	if !want.Valid {

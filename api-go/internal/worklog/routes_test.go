@@ -188,7 +188,7 @@ func setupRoutes(t *testing.T, now func() time.Time) (http.Handler, db.WorklogQu
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	e := httpapi.New(logger, location)
-	registerRoutes(e, routes{store: store, location: location, now: now})
+	registerRoutes(e, routes{queries: store, transact: store.WithWorklogTx, location: location, now: now})
 	return e, store
 }
 

@@ -34,7 +34,7 @@ func toSettingsDTO(setting db.Setting) settingsDTO {
 }
 
 func (h *handler) getSettings(c *echo.Context) error {
-	setting, err := Current(c.Request().Context(), h.store)
+	setting, err := Current(c.Request().Context(), h.queries)
 	if err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func (h *handler) updateSettings(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 	var setting db.Setting
-	err := h.store.WithWorklogTx(ctx, func(queries db.WorklogQueries) error {
+	err := h.transact(ctx, func(queries db.WorklogQueries) error {
 		current, err := Current(ctx, queries)
 		if err != nil {
 			return err
@@ -87,11 +87,12 @@ func (h *handler) updateSettings(c *echo.Context) error {
 }
 
 type handler struct {
-	store db.Store
+	queries  db.WorklogQueries
+	transact func(context.Context, func(db.WorklogQueries) error) error
 }
 
-func Register(e *echo.Echo, store db.Store) {
-	h := handler{store: store}
+func Register(e *echo.Echo, queries db.WorklogQueries, transact func(context.Context, func(db.WorklogQueries) error) error) {
+	h := handler{queries: queries, transact: transact}
 	e.GET("/settings", h.getSettings)
 	e.PUT("/settings", h.updateSettings)
 }

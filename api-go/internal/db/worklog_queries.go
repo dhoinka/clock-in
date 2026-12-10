@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // WorklogQueries is the persistence boundary used by the worklog routes.
@@ -36,19 +35,4 @@ type WorklogQueries interface {
 	UpdateSetting(ctx context.Context, arg UpdateSettingParams) (Setting, error)
 	UpdateTimeEntryEnd(ctx context.Context, arg UpdateTimeEntryEndParams) (TimeEntry, error)
 	UpdateWorkdayTotals(ctx context.Context, arg UpdateWorkdayTotalsParams) (Workday, error)
-}
-
-// Store provides direct queries and serialized worklog transactions.
-type Store interface {
-	WorklogQueries
-	WithWorklogTx(context.Context, func(WorklogQueries) error) error
-}
-
-type postgresStore struct {
-	*Queries
-	pool *pgxpool.Pool
-}
-
-func NewStore(pool *pgxpool.Pool) Store {
-	return &postgresStore{Queries: New(pool), pool: pool}
 }

@@ -35,7 +35,7 @@ func (h routes) listEntries(c *echo.Context) error {
 	if c.QueryParam("type") == "correction" {
 		entryType = correction
 	}
-	rows, err := h.store.ListTimeEntriesByType(c.Request().Context(), entryType)
+	rows, err := h.queries.ListTimeEntriesByType(c.Request().Context(), entryType)
 	if err != nil {
 		return err
 	}

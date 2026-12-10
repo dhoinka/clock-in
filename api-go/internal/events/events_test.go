@@ -1,6 +1,7 @@
 package events
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +23,7 @@ import (
 )
 
 func TestInvalidRequests(t *testing.T) {
-	e := testRouter(nil)
+	e := testRouter(nil, nil)
 	tests := []struct {
 		method  string
 		path    string
@@ -57,7 +58,7 @@ func TestInvalidRequests(t *testing.T) {
 
 func TestEventMutationsAndInclusiveListing(t *testing.T) {
 	store := memory.New()
-	e := testRouter(store)
+	e := testRouter(store, store.WithWorklogTx)
 	checkpoint := createCheckpoint(t, store)
 
 	input := `{"id":999,"title":"Vacation","type":"vacation","start":"2026-09-10","end":"2026-09-12","status":"approved","allDay":false}`
@@ -133,8 +134,8 @@ func TestEventMutationsAndInclusiveListing(t *testing.T) {
 
 func TestHistoricalEventRecalculatesWorkdayBalance(t *testing.T) {
 	store := memory.New()
-	e := testRouter(store)
-	worklog.Register(e, store, time.UTC)
+	e := testRouter(store, store.WithWorklogTx)
+	worklog.Register(e, store, store.WithWorklogTx, time.UTC)
 
 	now := time.Now().UTC()
 	daysSinceMonday := (int(now.Weekday()) + 6) % 7
@@ -177,9 +178,9 @@ func assertWorkday(t *testing.T, e *echo.Echo, monthPath, date, balance string, 
 	t.Fatalf("no workday for %s in %s", date, body)
 }
 
-func testRouter(store db.Store) *echo.Echo {
+func testRouter(queries db.WorklogQueries, transact func(context.Context, func(db.WorklogQueries) error) error) *echo.Echo {
 	e := httpapi.New(slog.New(slog.NewTextHandler(io.Discard, nil)), time.UTC)
-	Register(e, store)
+	Register(e, queries, transact)
 	return e
 }
 
@@ -202,7 +203,7 @@ func decodeResponse(t *testing.T, body string, response any) {
 	}
 }
 
-func createCheckpoint(t *testing.T, store db.Store) int64 {
+func createCheckpoint(t *testing.T, store db.WorklogQueries) int64 {
 	t.Helper()
 	day, err := store.CreateWorkday(t.Context(), pgtype.Date{Time: time.Date(2026, 9, 12, 0, 0, 0, 0, time.UTC), Valid: true})
 	if err != nil {
@@ -214,7 +215,7 @@ func createCheckpoint(t *testing.T, store db.Store) int64 {
 	return day.ID
 }
 
-func assertCheckpoint(t *testing.T, store db.Store, want pgtype.Int8) {
+func assertCheckpoint(t *testing.T, store db.WorklogQueries, want pgtype.Int8) {
 	t.Helper()
 	day, err := store.GetSnapshotWorkday(t.Context())
 	if !want.Valid {
