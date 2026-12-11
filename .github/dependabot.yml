@@ -1,0 +1,58 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: cron
+      cronjob: "0 2 * * *"
+    labels:
+      - dependencies
+      - web
+    groups:
+      web-patch-dependencies:
+        patterns: ["*"]
+        update-types: [patch]
+      web-minor-dependencies:
+        patterns: ["*"]
+        update-types: [minor]
+      web-major-dependencies:
+        patterns: ["*"]
+        # Propose these major upgrades individually for Angular compatibility review.
+        exclude-patterns: [typescript, vitest]
+        update-types: [major]
+
+  - package-ecosystem: gradle
+    directory: /api
+    schedule:
+      interval: cron
+      cronjob: "0 2 * * *"
+    labels:
+      - dependencies
+      - api
+    groups:
+      api-patch-dependencies:
+        patterns: ["*"]
+        update-types: [patch]
+      api-minormajor-dependencies:
+        patterns: ["*"]
+        update-types: [minor, major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: cron
+      cronjob: "0 2 * * *"
+
+  - package-ecosystem: docker
+    directories:
+      - /api
+      - /web
+    schedule:
+      interval: cron
+      cronjob: "0 2 * * *"
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: cron
+      cronjob: "0 2 * * *"
