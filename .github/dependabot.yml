@@ -21,7 +21,7 @@ updates:
         exclude-patterns: [typescript, vitest]
         update-types: [major]
 
-  - package-ecosystem: gradle
+  - package-ecosystem: gomod
     directory: /api
     schedule:
       interval: cron

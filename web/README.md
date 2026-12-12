@@ -1,12 +1,12 @@
 # Clock In Web
 
-The Clock In web client is an Angular 21 standalone application. It provides check-in controls, a table-first worklog editor, all-day event booking, and work-schedule settings.
+The Clock In web client is an Angular 22 standalone application. It provides check-in controls, a table-first worklog editor, all-day event booking, and work-schedule settings.
 
 ## Runtime stack
 
-- Node.js 24 and npm
-- Angular 21 with standalone components and lazy routes
-- TypeScript 5.9 in strict mode
+- Node.js 26 and npm
+- Angular 22 with standalone components and lazy routes
+- TypeScript 6.0 in strict mode
 - Angular signals and `ChangeDetectionStrategy.OnPush`
 - Tailwind CSS 4 and local Zard-style shared components
 - Lucide icons through `@ng-icons`
@@ -31,10 +31,10 @@ The development server uses `proxy.conf.js`: browser requests to `/api/**` are f
 | ----------- | ------------------------------------------------------------------------ |
 | `/`         | Check-in/check-out status and totals                                     |
 | `/bookings` | Monthly workday table, entry editing, holidays, and event booking        |
-| `/calendar` | Compatibility redirect to `/bookings`                                    |
+| `/calendar` | Monthly calendar with event editing                                     |
 | `/settings` | Working hours, break duration, working weekdays, theme, and data actions |
 
-The bookings table is the canonical history UI. Do not create a separate calendar editing implementation; extend the table and its dialogs.
+The bookings table is the canonical history UI. The calendar and bookings table share the event editor.
 
 ## Bookings data flow
 
