@@ -23,7 +23,7 @@ npm run build             # production build in dist/client/browser
 npm run format            # apply Prettier to the web workspace
 ```
 
-The development server uses `proxy.conf.js`: browser requests to `/api/**` are forwarded to `http://localhost:8080` with the `/api` prefix removed. Start the API separately with `./gradlew bootRun` from `../api`.
+The development server uses `proxy.conf.js`: browser requests to `/api/**` are forwarded to `http://localhost:8080` with the `/api` prefix removed. Start the API separately with `go run ./cmd/clock-in` from `../api` with `DATABASE_URL` set.
 
 ## Routes
 
@@ -53,7 +53,7 @@ Event badges deliberately distinguish their types:
 - other: violet with `lucideSparkles`;
 - public holidays: a flag badge.
 
-Events are always sent as all-day values. The JSON property is `allDay`; keep it non-null and aligned with the Kotlin `EventDto` contract.
+Events are always sent as all-day values. The JSON property is `allDay`; keep it non-null and aligned with the Go event contract.
 
 ## State and API conventions
 

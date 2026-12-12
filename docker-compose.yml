@@ -15,15 +15,20 @@ services:
   api:
     image: "ghcr.io/dhoinka/clock-in/api"
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: production
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/postgres
-      SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: "${POSTGRES_PASSWORD:-local-postgres-password-change-before-deployment}"
+      DATABASE_URL: postgres://postgres@postgres:5432/postgres?sslmode=disable
+      TIME_ZONE: "${TIME_ZONE:-Europe/Berlin}"
+      PGPASSWORD: "${POSTGRES_PASSWORD:-local-postgres-password-change-before-deployment}"
 
   postgres:
     image: postgres:18
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: postgres

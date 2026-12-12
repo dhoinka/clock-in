@@ -1,13 +1,13 @@
 # Clock In
 
-Clock In is a single-user worklog consisting of a Kotlin/Spring Boot API, an Angular frontend, and PostgreSQL persistence. It records time entries, calculates a running work-time balance, and represents vacation, sickness, and other absences as all-day events in the bookings table.
+Clock In is a single-user worklog consisting of a Go API, an Angular frontend, and PostgreSQL persistence. It records time entries, calculates a running work-time balance, and represents vacation, sickness, and other absences as all-day events in the bookings table.
 
 ## Architecture
 
 | Component | Technology | Runtime responsibility |
 | --- | --- | --- |
-| `web/` | Angular 21, TypeScript, Tailwind CSS | Check-in UI, bookings table, event and entry editing, settings |
-| `api/` | Kotlin, Spring Boot 4, Spring Data JPA | Worklog API, validation, balance calculation, snapshots, holiday integration |
+| `web/` | Angular, TypeScript, Tailwind CSS | Check-in UI, bookings table, event and entry editing, settings |
+| `api/` | Go, Echo, pgx, sqlc, Goose | Worklog API, validation, balance calculation, snapshots, holiday integration |
 | `postgres` | PostgreSQL 18 | Workdays, time entries, events, settings, and the balance snapshot |
 | `caddy` | Caddy 2 | Serves the web app and routes `/api/**` to the API |
 
@@ -17,7 +17,7 @@ The application has no authentication or per-user ownership model. It is intende
 
 - `Workday` groups entries and calculated totals for one unique date.
 - Standard entries contain start/end timestamps. Correction entries contain a signed duration.
-- The bookings table is the canonical historical view and editor. `/calendar` is retained only as a redirect to `/bookings`.
+- The bookings table is the canonical historical view and editor. `/calendar` shows a monthly overview and supports event editing.
 - Events use inclusive start/end dates and affect whether covered dates count as workdays. Supported types are `vacation`, `sick`, and `other`.
 - The API stores a singleton balance snapshot pointing at the latest calculated day. Time-entry and event mutations invalidate an affected checkpoint before recalculation, after which the checkpoint advances again.
 - Settings and snapshots use fixed singleton IDs; workdays, entries, and events use generated IDs.
@@ -35,20 +35,20 @@ Open [http://localhost:3000](http://localhost:3000). Caddy sends `/api/**` to th
 
 `docker-compose.yml` pulls the `ghcr.io/dhoinka/clock-in/api` and `ghcr.io/dhoinka/clock-in/web` images; it does not build the current checkout. PostgreSQL data is retained in the `postgres-data` volume.
 
-The current Liquibase changelog is a fresh single-user baseline. It does not migrate databases from the earlier multi-user model.
+Compose passes `POSTGRES_PASSWORD` to the API as `PGPASSWORD` separately from `DATABASE_URL`. Set `TIME_ZONE` to change the default of `Europe/Berlin`.
+
+**Database compatibility** — Use an empty database or one already managed by Goose. The Go baseline cannot upgrade a Kotlin/Liquibase volume directly.
 
 ## Source development
 
-Requirements:
-
-- Java 25
-- Node.js 24 and npm
-- PostgreSQL for production-profile development; backend tests use H2
-
-Start the backend from `api/`:
+Use Go 1.25 or newer, Node.js 26 with npm, and PostgreSQL 18. To start the API with a fresh local development database, run the following from the repository root.
 
 ```bash
-./gradlew bootRun
+export POSTGRES_PASSWORD=local-development
+docker compose -p clock-dev -f docker-compose.dev.yml up -d --wait
+cd api
+export DATABASE_URL="postgres://postgres:$POSTGRES_PASSWORD@localhost:5432/postgres?sslmode=disable"
+go run ./cmd/clock-in
 ```
 
 Start the frontend from `web/` in another terminal:
@@ -60,11 +60,11 @@ npm start
 
 The frontend runs on [http://localhost:4200](http://localhost:4200). Its development proxy forwards `/api/**` to [http://localhost:8080](http://localhost:8080) and strips `/api`.
 
-Run verification before submitting changes:
+Run verification from the repository root with `DATABASE_URL` set to a development database.
 
 ```bash
 cd api
-./gradlew test
+TEST_DATABASE_URL="$DATABASE_URL" go test -race -count=1 ./...
 
 cd ../web
 npm test -- --watch=false
@@ -76,7 +76,7 @@ See [`api/README.md`](api/README.md) and [`web/README.md`](web/README.md) for co
 
 ## CI and images
 
-Pushes to `main` run backend and frontend tests, build both container images for AMD64 and ARM64, and publish multi-platform `latest` plus commit-SHA tags to GitHub Container Registry. The API image packages the Spring Boot JAR on Eclipse Temurin, while the frontend image is served by Nginx.
+Pushes to `main` run backend and frontend tests, build both container images for AMD64 and ARM64, and publish multi-platform `latest` plus commit-SHA tags to GitHub Container Registry. The API runs as a non-root Go binary in a scratch image with CA certificates. Nginx serves the frontend.
 
 ## License
 
