@@ -106,6 +106,9 @@ func run(ctx context.Context) error {
 	}
 
 	holidays.Import(ctx, store.Queries)
+	daily, stopDaily := context.WithCancel(ctx)
+	defer stopDaily()
+	go holidays.RunDaily(daily, store.Queries)
 
 	worklog.Register(e, worklog.NewService(store, time.Now))
 	events.Register(e, events.NewService(store))

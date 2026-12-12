@@ -20,6 +20,25 @@ import (
 
 const provider = "https://www.spiketime.de/feiertagapi/feiertage/"
 
+func RunDaily(ctx context.Context, queries *db.Queries) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Until(nextImport(time.Now()))):
+			Import(ctx, queries)
+		}
+	}
+}
+
+func nextImport(now time.Time) time.Time {
+	next := time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, now.Location())
+	if !next.After(now) {
+		next = next.AddDate(0, 0, 1)
+	}
+	return next
+}
+
 func Import(ctx context.Context, queries *db.Queries) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -33,7 +52,7 @@ func Import(ctx context.Context, queries *db.Queries) {
 	}
 	for year := current + 1; year >= first && ctx.Err() == nil; year-- {
 		if err := importYear(ctx, queries, provider, year); err != nil {
-			slog.Warn("Holiday import failed, will retry at startup", "year", year, "error", err)
+			slog.Warn("Holiday import failed, will retry on the next import", "year", year, "error", err)
 		}
 	}
 }

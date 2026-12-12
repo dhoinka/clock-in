@@ -104,3 +104,18 @@ func TestImportRetriesAndInvalidatesSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestNextImport(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := time.Date(2026, time.March, 28, 3, 0, 0, 0, berlin)
+	if got := nextImport(today.Add(-time.Minute)); !got.Equal(today) {
+		t.Fatalf("expected today's import, got %v", got)
+	}
+	// The clocks move forward overnight. Keep the import at 03:00 local time.
+	if got := nextImport(today); !got.Equal(today.Add(23 * time.Hour)) {
+		t.Fatalf("expected tomorrow's import at 03:00, got %v", got)
+	}
+}
