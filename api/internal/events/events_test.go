@@ -12,7 +12,7 @@ import (
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
-	"github.com/dhoinka/clock-in/api-go/internal/testsupport/memory"
+	"github.com/dhoinka/clock-in/api-go/internal/testsupport"
 	"github.com/dhoinka/clock-in/api-go/internal/worklog"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -54,7 +54,11 @@ func TestInvalidRequests(t *testing.T) {
 }
 
 func TestEventMutationsAndInclusiveListing(t *testing.T) {
-	store := memory.New()
+	pool := testsupport.Postgres(t)
+	store := db.NewStore(pool)
+	if err := store.EnsureSnapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	e := testRouter(store)
 	checkpoint := createCheckpoint(t, store)
 
@@ -99,7 +103,7 @@ func TestEventMutationsAndInclusiveListing(t *testing.T) {
 	assertCheckpoint(t, store, pgtype.Int8{Int64: checkpoint, Valid: true})
 
 	// Seed a previously approved event; approval is not a user-facing mutation.
-	if err := store.SetEventStatus(t.Context(), event.ID, pgtype.Text{String: "APPROVED", Valid: true}); err != nil {
+	if _, err := pool.Exec(t.Context(), "UPDATE event SET status = 'APPROVED' WHERE id = $1", event.ID); err != nil {
 		t.Fatal(err)
 	}
 	path := fmt.Sprintf("/events/%d", event.ID)
@@ -130,9 +134,9 @@ func TestEventMutationsAndInclusiveListing(t *testing.T) {
 }
 
 func TestHistoricalEventRecalculatesWorkdayBalance(t *testing.T) {
-	store := memory.New()
+	store := testsupport.Store(t)
 	e := testRouter(store)
-	worklog.Register(e, store)
+	worklog.Register(e, worklog.NewService(store, time.Now))
 
 	now := time.Now()
 	daysSinceMonday := (int(now.Weekday()) + 6) % 7
@@ -175,9 +179,9 @@ func assertWorkday(t *testing.T, e *echo.Echo, monthPath, date, balance string, 
 	t.Fatalf("no workday for %s in %s", date, body)
 }
 
-func testRouter(queries db.WorklogQueries) *echo.Echo {
+func testRouter(queries *db.Store) *echo.Echo {
 	e := httpapi.New(time.UTC)
-	Register(e, queries)
+	Register(e, NewService(queries))
 	return e
 }
 
@@ -200,7 +204,7 @@ func decodeResponse(t *testing.T, body string, response any) {
 	}
 }
 
-func createCheckpoint(t *testing.T, store db.WorklogQueries) int64 {
+func createCheckpoint(t *testing.T, store *db.Store) int64 {
 	t.Helper()
 	day, err := store.CreateWorkday(t.Context(), pgtype.Date{Time: time.Date(2026, 9, 12, 0, 0, 0, 0, time.UTC), Valid: true})
 	if err != nil {
@@ -212,7 +216,7 @@ func createCheckpoint(t *testing.T, store db.WorklogQueries) int64 {
 	return day.ID
 }
 
-func assertCheckpoint(t *testing.T, store db.WorklogQueries, want pgtype.Int8) {
+func assertCheckpoint(t *testing.T, store *db.Store, want pgtype.Int8) {
 	t.Helper()
 	day, err := store.GetSnapshotWorkday(t.Context())
 	if !want.Valid {

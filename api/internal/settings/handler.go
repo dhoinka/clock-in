@@ -1,15 +1,12 @@
 package settings
 
 import (
-	"context"
-	"errors"
 	"net/http"
 	"time"
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/duration"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
-	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 )
 
@@ -34,7 +31,7 @@ func toSettingsDTO(setting db.Setting) settingsDTO {
 }
 
 func (h *handler) getSettings(c *echo.Context) error {
-	setting, err := Current(c.Request().Context(), h.queries)
+	setting, err := h.service.Get(c.Request().Context())
 	if err != nil {
 		return err
 	}
@@ -58,23 +55,12 @@ func (h *handler) updateSettings(c *echo.Context) error {
 		return httpapi.BadRequest("Working days are required")
 	}
 
-	ctx := c.Request().Context()
-	current, err := Current(ctx, h.queries)
-	if err != nil {
-		return err
-	}
 	update := db.UpdateSettingParams{
 		WorkingHours: int64(workingHours),
 		BreakTime:    int64(breakTime),
 		WorkingDays:  *request.WorkingDays,
 	}
-	if current.WorkingHours == update.WorkingHours && current.BreakTime == update.BreakTime && current.WorkingDays == update.WorkingDays {
-		return c.JSON(http.StatusOK, toSettingsDTO(current))
-	}
-	if err := h.queries.InvalidateSnapshot(ctx); err != nil {
-		return err
-	}
-	setting, err := h.queries.UpdateSetting(ctx, update)
+	setting, err := h.service.Update(c.Request().Context(), update)
 	if err != nil {
 		return err
 	}
@@ -82,23 +68,11 @@ func (h *handler) updateSettings(c *echo.Context) error {
 }
 
 type handler struct {
-	queries db.WorklogQueries
+	service *Service
 }
 
-func Register(e *echo.Echo, queries db.WorklogQueries) {
-	h := handler{queries: queries}
+func Register(e *echo.Echo, service *Service) {
+	h := handler{service: service}
 	e.GET("/settings", h.getSettings)
 	e.PUT("/settings", h.updateSettings)
-}
-
-// Current initializes the default settings when the singleton is absent.
-func Current(ctx context.Context, q db.WorklogQueries) (db.Setting, error) {
-	setting, err := q.GetStoredSetting(ctx)
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return setting, err
-	}
-	if err := q.EnsureSetting(ctx); err != nil {
-		return db.Setting{}, err
-	}
-	return q.GetStoredSetting(ctx)
 }

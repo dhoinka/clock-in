@@ -1,7 +1,6 @@
 package events
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,17 +11,16 @@ import (
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/labstack/echo/v5"
 )
 
 type handler struct {
-	queries db.WorklogQueries
+	service *Service
 }
 
-func Register(e *echo.Echo, queries db.WorklogQueries) {
-	h := &handler{queries: queries}
+func Register(e *echo.Echo, service *Service) {
+	h := &handler{service: service}
 	e.GET("/events", h.listEvents)
 	e.POST("/events", h.createEvent)
 	e.PUT("/events/:id", h.updateEvent)
@@ -119,20 +117,18 @@ func (h *handler) listEvents(c *echo.Context) error {
 	ctx := c.Request().Context()
 	from, to := c.QueryParam("from"), c.QueryParam("to")
 
-	var events []db.Event
-	var err error
-	switch {
-	case from == "" && to == "":
-		events, err = h.queries.ListEvents(ctx)
-	case from == "" || to == "":
-		return httpapi.BadRequest("Both from and to dates are required when filtering events")
-	default:
-		start, end, dateErr := eventDates(from, to)
-		if dateErr != nil {
-			return dateErr
+	var dates *db.ListEventsOverlappingParams
+	if from != "" || to != "" {
+		if from == "" || to == "" {
+			return httpapi.BadRequest("Both from and to dates are required when filtering events")
 		}
-		events, err = h.queries.ListEventsOverlapping(ctx, db.ListEventsOverlappingParams{StartDate: start, EndDate: end})
+		start, end, err := eventDates(from, to)
+		if err != nil {
+			return err
+		}
+		dates = &db.ListEventsOverlappingParams{StartDate: start, EndDate: end}
 	}
+	events, err := h.service.List(ctx, dates)
 	if err != nil {
 		return err
 	}
@@ -154,20 +150,14 @@ func (h *handler) createEvent(c *echo.Context) error {
 		return err
 	}
 
-	ctx := c.Request().Context()
-	if err := h.queries.InvalidateSnapshot(ctx); err != nil {
-		return err
-	}
-	event, err := h.queries.CreateEvent(ctx, db.CreateEventParams{
+	event, err := h.service.Create(c.Request().Context(), db.CreateEventParams{
 		Title:     pgtype.Text{String: request.Title, Valid: true},
 		Type:      pgtype.Text{String: strings.ToUpper(request.Type), Valid: true},
-		Status:    pgtype.Text{String: "NEW", Valid: true},
 		StartDate: start,
 		EndDate:   end,
-		AllDay:    true,
 	})
 	if err != nil {
-		return err
+		return eventError(err)
 	}
 	return c.JSON(http.StatusOK, toEventResponse(event))
 }
@@ -186,23 +176,15 @@ func (h *handler) updateEvent(c *echo.Context) error {
 		return err
 	}
 
-	ctx := c.Request().Context()
-	if err := checkEditableEvent(ctx, h.queries, id); err != nil {
-		return err
-	}
-	if err := h.queries.InvalidateSnapshot(ctx); err != nil {
-		return err
-	}
-	event, err := h.queries.UpdateEvent(ctx, db.UpdateEventParams{
+	event, err := h.service.Update(c.Request().Context(), db.UpdateEventParams{
 		ID:        id,
 		Title:     pgtype.Text{String: request.Title, Valid: true},
 		Type:      pgtype.Text{String: strings.ToUpper(request.Type), Valid: true},
 		StartDate: start,
 		EndDate:   end,
-		AllDay:    true,
 	})
 	if err != nil {
-		return err
+		return eventError(err)
 	}
 	return c.JSON(http.StatusOK, toEventResponse(event))
 }
@@ -213,15 +195,8 @@ func (h *handler) deleteEvent(c *echo.Context) error {
 		return err
 	}
 
-	ctx := c.Request().Context()
-	if err := checkEditableEvent(ctx, h.queries, id); err != nil {
-		return err
-	}
-	if err := h.queries.InvalidateSnapshot(ctx); err != nil {
-		return err
-	}
-	if _, err := h.queries.DeleteEvent(ctx, id); err != nil {
-		return err
+	if err := h.service.Delete(c.Request().Context(), id); err != nil {
+		return eventError(err)
 	}
 	return c.NoContent(http.StatusOK)
 }
@@ -234,16 +209,13 @@ func eventID(c *echo.Context) (int64, error) {
 	return id, nil
 }
 
-func checkEditableEvent(ctx context.Context, queries db.WorklogQueries, id int64) error {
-	event, err := queries.GetEvent(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return httpapi.NotFound("Event not found")
-	}
-	if err != nil {
+func eventError(err error) error {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return httpapi.NotFound(err.Error())
+	case errors.Is(err, ErrReadOnly):
+		return httpapi.BadRequest(err.Error())
+	default:
 		return err
 	}
-	if event.Type.String == "HOLIDAY" {
-		return httpapi.BadRequest("Holiday events are read-only")
-	}
-	return nil
 }

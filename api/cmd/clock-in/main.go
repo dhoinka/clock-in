@@ -97,19 +97,19 @@ func run(ctx context.Context) error {
 	defer listener.Close()
 
 	e := httpapi.New(location)
-	queries := db.New(pool)
+	store := db.NewStore(pool)
 	snapshotCtx, stopSnapshot := context.WithTimeout(ctx, 10*time.Second)
-	err = queries.EnsureSnapshot(snapshotCtx)
+	err = store.EnsureSnapshot(snapshotCtx)
 	stopSnapshot()
 	if err != nil {
 		return fmt.Errorf("initialize worklog snapshot: %w", err)
 	}
 
-	holidays.Import(ctx, queries)
+	holidays.Import(ctx, store.Queries)
 
-	worklog.Register(e, queries)
-	events.Register(e, queries)
-	settings.Register(e, queries)
+	worklog.Register(e, worklog.NewService(store, time.Now))
+	events.Register(e, events.NewService(store))
+	settings.Register(e, settings.NewService(store))
 	server := &http.Server{
 		Handler:           e,
 		ReadHeaderTimeout: 5 * time.Second,

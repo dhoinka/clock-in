@@ -3,88 +3,81 @@ package worklog
 import (
 	"context"
 	"errors"
-	"net/http"
 	"slices"
 	"time"
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
-	"github.com/dhoinka/clock-in/api-go/internal/duration"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/labstack/echo/v5"
 )
 
-type statusResponse struct {
-	CheckedIn bool   `json:"checkedIn"`
-	Gross     string `json:"gross"`
-	Balance   string `json:"balance"`
-}
-
-func (h routes) getStatus(c *echo.Context) error {
-	status, err := h.currentStatus(c.Request().Context(), h.localNow())
-	if err != nil {
+func (s *Service) CurrentStatus(ctx context.Context) (Status, error) {
+	var result Status
+	err := s.store.WithTx(ctx, func(q *db.Queries) error {
+		var err error
+		result, err = currentStatus(ctx, q, s.localNow())
 		return err
-	}
-	return c.JSON(http.StatusOK, status)
+	})
+	return result, err
 }
 
-func (h routes) recordEntry(c *echo.Context) error {
-	status, err := h.toggleEntry(c.Request().Context(), h.localNow())
-	if err != nil {
+func (s *Service) ToggleEntry(ctx context.Context) (Status, error) {
+	var result Status
+	err := s.store.WithTx(ctx, func(q *db.Queries) error {
+		var err error
+		result, err = toggleEntry(ctx, q, s.localNow())
 		return err
-	}
-	return c.JSON(http.StatusOK, status)
+	})
+	return result, err
 }
 
-func (h routes) currentStatus(ctx context.Context, now time.Time) (statusResponse, error) {
-	q := h.queries
+func currentStatus(ctx context.Context, q *db.Queries, now time.Time) (Status, error) {
 	date := asDate(dateOf(now))
 	day, err := q.GetWorkday(ctx, date)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return statusResponse{Gross: "0m", Balance: "0m"}, nil
+		return Status{}, nil
 	}
 	if err != nil {
-		return statusResponse{}, err
+		return Status{}, err
 	}
 	entries, err := q.ListTimeEntriesForWorkday(ctx, day.ID)
 	if err != nil {
-		return statusResponse{}, err
+		return Status{}, err
 	}
 	if len(entries) == 0 {
-		return statusResponse{Gross: "0m", Balance: "0m"}, nil
+		return Status{}, nil
 	}
-	return h.recalculateStatus(ctx, date, entries, now)
+	return recalculateStatus(ctx, q, date, entries, now)
 }
 
-func (h routes) toggleEntry(ctx context.Context, now time.Time) (statusResponse, error) {
-	q := h.queries
+func toggleEntry(ctx context.Context, q *db.Queries, now time.Time) (Status, error) {
 	date := asDate(dateOf(now))
 	if err := q.InvalidateSnapshotFrom(ctx, date); err != nil {
-		return statusResponse{}, err
+		return Status{}, err
 	}
 	day, err := q.CreateWorkday(ctx, date)
 	if err != nil {
-		return statusResponse{}, err
+		return Status{}, err
 	}
 	entries, err := q.ListTimeEntriesForWorkday(ctx, day.ID)
 	if err != nil {
-		return statusResponse{}, err
+		return Status{}, err
 	}
 	timestamp := pgtype.Timestamp{Time: now, Valid: true}
 	if index := lastOpenIndex(entries); index >= 0 {
 		entry, err := q.UpdateTimeEntryEnd(ctx, db.UpdateTimeEntryEndParams{ID: entries[index].ID, EndTs: timestamp})
 		if err != nil {
-			return statusResponse{}, err
+			return Status{}, err
 		}
 		entries[index] = entry
 	} else {
 		entry, err := q.CreateTimeEntry(ctx, db.CreateTimeEntryParams{WorkdayID: day.ID, StartTs: timestamp, Type: standard})
 		if err != nil {
-			return statusResponse{}, err
+			return Status{}, err
 		}
 		entries = append(entries, entry)
 	}
-	return h.recalculateStatus(ctx, date, entries, now)
+	return recalculateStatus(ctx, q, date, entries, now)
 }
 
 func lastOpenIndex(entries []db.TimeEntry) int {
@@ -96,18 +89,17 @@ func lastOpenIndex(entries []db.TimeEntry) int {
 	return -1
 }
 
-func (h routes) recalculateStatus(ctx context.Context, date pgtype.Date, entries []db.TimeEntry, now time.Time) (statusResponse, error) {
-	q := h.queries
+func recalculateStatus(ctx context.Context, q *db.Queries, date pgtype.Date, entries []db.TimeEntry, now time.Time) (Status, error) {
 	if err := recalculate(ctx, q, now); err != nil {
-		return statusResponse{}, err
+		return Status{}, err
 	}
 	day, err := q.GetWorkday(ctx, date)
 	if err != nil {
-		return statusResponse{}, err
+		return Status{}, err
 	}
-	return statusResponse{
+	return Status{
 		CheckedIn: slices.ContainsFunc(entries, isOpen),
-		Gross:     duration.Format(time.Duration(day.Gross.Int64)),
-		Balance:   duration.Format(time.Duration(day.Balance.Int64)),
+		Gross:     time.Duration(day.Gross.Int64),
+		Balance:   time.Duration(day.Balance.Int64),
 	}, nil
 }

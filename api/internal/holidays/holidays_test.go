@@ -1,21 +1,18 @@
 package holidays
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
-	migrations "github.com/dhoinka/clock-in/api-go/sql"
+	"github.com/dhoinka/clock-in/api-go/internal/testsupport"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const sample = `[
@@ -51,30 +48,9 @@ func TestFetch(t *testing.T) {
 }
 
 func TestImportRetriesAndInvalidatesSnapshot(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set TEST_DATABASE_URL to run PostgreSQL integration tests")
-	}
 	ctx := t.Context()
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	schema := fmt.Sprintf("holiday_test_%d", time.Now().UnixNano())
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if _, err := pool.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
-	if err := migrations.Up(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
-	_, err = pool.Exec(ctx, `INSERT INTO workday(date) VALUES ('2026-09-01');
+	pool := testsupport.Postgres(t)
+	_, err := pool.Exec(ctx, `INSERT INTO workday(date) VALUES ('2026-09-01');
  INSERT INTO snapshot(id,workday_id) SELECT 1,id FROM workday;
  INSERT INTO event(title,type,start_date) VALUES ('stale','HOLIDAY','2026-01-01'),('keep','OTHER','2026-01-01'),('prior','HOLIDAY','2025-01-01')`)
 	if err != nil {

@@ -11,7 +11,7 @@ import (
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
-	"github.com/dhoinka/clock-in/api-go/internal/testsupport/memory"
+	"github.com/dhoinka/clock-in/api-go/internal/testsupport"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/labstack/echo/v5"
@@ -44,7 +44,7 @@ func TestInvalidSettings(t *testing.T) {
 }
 
 func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
-	store := memory.New()
+	store := testsupport.Store(t)
 	e := testRouter(store)
 	checkpoint := createCheckpoint(t, store)
 
@@ -84,9 +84,9 @@ func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
 	}
 }
 
-func testRouter(queries db.WorklogQueries) *echo.Echo {
+func testRouter(queries *db.Store) *echo.Echo {
 	e := httpapi.New(time.UTC)
-	Register(e, queries)
+	Register(e, NewService(queries))
 	return e
 }
 
@@ -109,7 +109,7 @@ func decodeResponse(t *testing.T, body string, response any) {
 	}
 }
 
-func createCheckpoint(t *testing.T, store db.WorklogQueries) int64 {
+func createCheckpoint(t *testing.T, store *db.Store) int64 {
 	t.Helper()
 	day, err := store.CreateWorkday(t.Context(), pgtype.Date{Time: time.Date(2026, 9, 12, 0, 0, 0, 0, time.UTC), Valid: true})
 	if err != nil {
@@ -121,7 +121,7 @@ func createCheckpoint(t *testing.T, store db.WorklogQueries) int64 {
 	return day.ID
 }
 
-func assertCheckpoint(t *testing.T, store db.WorklogQueries, want pgtype.Int8) {
+func assertCheckpoint(t *testing.T, store *db.Store, want pgtype.Int8) {
 	t.Helper()
 	day, err := store.GetSnapshotWorkday(t.Context())
 	if !want.Valid {

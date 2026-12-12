@@ -12,7 +12,7 @@ import (
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
-	"github.com/dhoinka/clock-in/api-go/internal/testsupport/memory"
+	"github.com/dhoinka/clock-in/api-go/internal/testsupport"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -56,9 +56,7 @@ func TestHistoricalEntriesRecalculateAndAdvanceCheckpoint(t *testing.T) {
 	}
 	expectCheckpoint(t, queries, "2026-09-08", -8*time.Hour)
 	call(t, api, http.MethodDelete, entryPath, "", http.StatusNotFound)
-	if _, err := queries.GetSnapshotWorkday(t.Context()); !errors.Is(err, pgx.ErrNoRows) {
-		t.Fatalf("expected the checkpoint to remain invalidated after a missing entry: %v", err)
-	}
+	expectCheckpoint(t, queries, "2026-09-08", -8*time.Hour)
 	call(t, api, http.MethodDelete, "/workdays", "", http.StatusOK)
 	if _, err := queries.GetSnapshotWorkday(t.Context()); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("delete all left a checkpoint: %v", err)
@@ -147,16 +145,16 @@ func TestRolloverChargesBlankAndOpenDaysAndKeepsFutureBookingsProjected(t *testi
 	expectCheckpoint(t, queries, "2026-09-09", -16*time.Hour)
 }
 
-func setupRoutes(t *testing.T, now func() time.Time) (http.Handler, db.WorklogQueries) {
+func setupRoutes(t *testing.T, now func() time.Time) (http.Handler, *db.Store) {
 	t.Helper()
-	store := memory.New()
+	store := testsupport.Store(t)
 	location, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	e := httpapi.New(location)
-	registerRoutes(e, routes{queries: store, location: location, now: now})
+	Register(e, NewService(store, func() time.Time { return now().In(location) }))
 	return e, store
 }
 
@@ -208,7 +206,7 @@ func stringValue(value *string) string {
 	return *value
 }
 
-func expectCheckpoint(t *testing.T, queries db.WorklogQueries, date string, balance time.Duration) {
+func expectCheckpoint(t *testing.T, queries *db.Store, date string, balance time.Duration) {
 	t.Helper()
 	checkpoint, err := queries.GetSnapshotWorkday(t.Context())
 	if err != nil {

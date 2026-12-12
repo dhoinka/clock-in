@@ -8,12 +8,11 @@ import (
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/duration"
-	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func recalculate(ctx context.Context, q db.WorklogQueries, now time.Time) error {
+func recalculate(ctx context.Context, q *db.Queries, now time.Time) error {
 	today := dateOf(now)
 	checkpoint, err := q.GetSnapshotWorkday(ctx)
 	hasCheckpoint := err == nil
@@ -137,11 +136,11 @@ func calculateDay(date, now time.Time, entries []db.TimeEntry, previous *time.Du
 			continue
 		}
 		if !entry.Duration.Valid {
-			return 0, 0, httpapi.BadRequest("Correction entries require a duration")
+			return 0, 0, invalidCorrection("Correction entries require a duration")
 		}
 		adjustment, ok := duration.Parse(entry.Duration.String)
 		if !ok {
-			return 0, 0, httpapi.BadRequest("Invalid correction duration: " + entry.Duration.String)
+			return 0, 0, invalidCorrection("Invalid correction duration: " + entry.Duration.String)
 		}
 		balance += adjustment
 	}
