@@ -3,6 +3,7 @@ package worklog
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"time"
 
@@ -20,18 +21,23 @@ type statusResponse struct {
 }
 
 func (h routes) getStatus(c *echo.Context) error {
-	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, now time.Time) (any, error) {
-		return currentStatus(ctx, q, now)
-	})
+	status, err := h.currentStatus(c.Request().Context(), h.localNow())
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, status)
 }
 
 func (h routes) recordEntry(c *echo.Context) error {
-	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, now time.Time) (any, error) {
-		return toggleEntry(ctx, q, now)
-	})
+	status, err := h.toggleEntry(c.Request().Context(), h.localNow())
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, status)
 }
 
-func currentStatus(ctx context.Context, q db.WorklogQueries, now time.Time) (statusResponse, error) {
+func (h routes) currentStatus(ctx context.Context, now time.Time) (statusResponse, error) {
+	q := h.queries
 	date := asDate(dateOf(now))
 	day, err := q.GetWorkday(ctx, date)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -47,10 +53,11 @@ func currentStatus(ctx context.Context, q db.WorklogQueries, now time.Time) (sta
 	if len(entries) == 0 {
 		return statusResponse{Gross: "0m", Balance: "0m"}, nil
 	}
-	return recalculateStatus(ctx, q, date, entries, now)
+	return h.recalculateStatus(ctx, date, entries, now)
 }
 
-func toggleEntry(ctx context.Context, q db.WorklogQueries, now time.Time) (statusResponse, error) {
+func (h routes) toggleEntry(ctx context.Context, now time.Time) (statusResponse, error) {
+	q := h.queries
 	date := asDate(dateOf(now))
 	if err := q.InvalidateSnapshotFrom(ctx, date); err != nil {
 		return statusResponse{}, err
@@ -77,7 +84,7 @@ func toggleEntry(ctx context.Context, q db.WorklogQueries, now time.Time) (statu
 		}
 		entries = append(entries, entry)
 	}
-	return recalculateStatus(ctx, q, date, entries, now)
+	return h.recalculateStatus(ctx, date, entries, now)
 }
 
 func lastOpenIndex(entries []db.TimeEntry) int {
@@ -89,7 +96,8 @@ func lastOpenIndex(entries []db.TimeEntry) int {
 	return -1
 }
 
-func recalculateStatus(ctx context.Context, q db.WorklogQueries, date pgtype.Date, entries []db.TimeEntry, now time.Time) (statusResponse, error) {
+func (h routes) recalculateStatus(ctx context.Context, date pgtype.Date, entries []db.TimeEntry, now time.Time) (statusResponse, error) {
+	q := h.queries
 	if err := recalculate(ctx, q, now); err != nil {
 		return statusResponse{}, err
 	}

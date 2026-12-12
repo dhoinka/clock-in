@@ -17,7 +17,10 @@ import (
 
 func TestErrorResponses(t *testing.T) {
 	var logs bytes.Buffer
-	e := New(slog.New(slog.NewTextHandler(&logs, nil)), time.UTC)
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+
+	e := New(time.UTC)
 	e.GET("/conflict", func(c *echo.Context) error { return echo.NewHTTPError(http.StatusConflict, "Already exists") })
 	e.GET("/internal", func(c *echo.Context) error { return errors.New("private database detail") })
 	e.GET("/panic", func(c *echo.Context) error { panic("private panic detail") })

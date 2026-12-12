@@ -3,8 +3,6 @@ package settings
 import (
 	"encoding/json"
 	"errors"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -87,7 +85,7 @@ func TestSettingsSingletonAndCheckpointInvalidation(t *testing.T) {
 }
 
 func testRouter(queries db.WorklogQueries) *echo.Echo {
-	e := httpapi.New(slog.New(slog.NewTextHandler(io.Discard, nil)), time.UTC)
+	e := httpapi.New(time.UTC)
 	Register(e, queries)
 	return e
 }

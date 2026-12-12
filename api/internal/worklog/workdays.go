@@ -2,6 +2,7 @@ package worklog
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
@@ -28,24 +29,30 @@ func (h routes) listWorkdays(c *echo.Context) error {
 			return httpapi.BadRequest("Invalid month; expected yyyy-MM")
 		}
 	}
-	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, now time.Time) (any, error) {
-		if value == "" {
-			month = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-		}
-		return monthWorkdays(ctx, q, month, now)
-	})
+	now := h.localNow()
+	if value == "" {
+		month = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	}
+	days, err := h.monthWorkdays(c.Request().Context(), month, now)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, days)
 }
 
 func (h routes) deleteWorkdays(c *echo.Context) error {
-	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, _ time.Time) (any, error) {
-		if err := q.InvalidateSnapshot(ctx); err != nil {
-			return nil, err
-		}
-		return nil, q.DeleteAllWorkdays(ctx)
-	})
+	ctx := c.Request().Context()
+	if err := h.queries.InvalidateSnapshot(ctx); err != nil {
+		return err
+	}
+	if err := h.queries.DeleteAllWorkdays(ctx); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusOK)
 }
 
-func monthWorkdays(ctx context.Context, q db.WorklogQueries, month, now time.Time) ([]workdayResponse, error) {
+func (h routes) monthWorkdays(ctx context.Context, month, now time.Time) ([]workdayResponse, error) {
+	q := h.queries
 	if err := recalculate(ctx, q, now); err != nil {
 		return nil, err
 	}

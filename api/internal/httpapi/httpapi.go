@@ -37,9 +37,8 @@ type errorResponse struct {
 	Message   string `json:"message"`
 }
 
-func New(logger *slog.Logger, location *time.Location) *echo.Echo {
+func New(location *time.Location) *echo.Echo {
 	e := echo.New()
-	e.Logger = logger
 	e.HTTPErrorHandler = func(c *echo.Context, err error) {
 		if response, _ := echo.UnwrapResponse(c.Response()); response != nil && response.Committed {
 			return
@@ -66,7 +65,7 @@ func New(logger *slog.Logger, location *time.Location) *echo.Echo {
 				err = panicErr.Err
 				stack = panicErr.Stack
 			}
-			logger.ErrorContext(c.Request().Context(), "Unhandled request error",
+			slog.ErrorContext(c.Request().Context(), "Unhandled request error",
 				"method", c.Request().Method, "path", c.Request().URL.Path, "error", err, "stack", string(stack))
 		}
 		if writeErr := c.JSON(status, errorResponse{
@@ -75,7 +74,7 @@ func New(logger *slog.Logger, location *time.Location) *echo.Echo {
 			Error:     http.StatusText(status),
 			Message:   message,
 		}); writeErr != nil {
-			logger.ErrorContext(c.Request().Context(), "Write error response", "error", writeErr)
+			slog.ErrorContext(c.Request().Context(), "Write error response", "error", writeErr)
 		}
 	}
 
@@ -87,7 +86,7 @@ func New(logger *slog.Logger, location *time.Location) *echo.Echo {
 		LogValuesFunc: func(c *echo.Context, v middleware.RequestLoggerValues) error {
 			path := c.Request().URL.Path
 			message := fmt.Sprintf("%s %s → %d (%s)", v.Method, path, v.Status, v.Latency.Round(time.Microsecond))
-			logger.InfoContext(c.Request().Context(), message,
+			slog.InfoContext(c.Request().Context(), message,
 				"method", v.Method, "path", path, "status", v.Status, "duration", v.Latency)
 			return nil
 		},

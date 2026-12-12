@@ -1,8 +1,6 @@
 package worklog
 
 import (
-	"context"
-	"net/http"
 	"time"
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
@@ -16,8 +14,8 @@ type routes struct {
 	now      func() time.Time
 }
 
-func Register(e *echo.Echo, queries db.WorklogQueries, location *time.Location) {
-	registerRoutes(e, routes{queries: queries, location: location, now: time.Now})
+func Register(e *echo.Echo, queries db.WorklogQueries) {
+	registerRoutes(e, routes{queries: queries, location: time.Local, now: time.Now})
 }
 
 func registerRoutes(e *echo.Echo, h routes) {
@@ -31,19 +29,10 @@ func registerRoutes(e *echo.Echo, h routes) {
 	e.DELETE("/workdays", h.deleteWorkdays)
 }
 
-func (h routes) respond(c *echo.Context, run func(context.Context, db.WorklogQueries, time.Time) (any, error)) error {
-	ctx := c.Request().Context()
+func (h routes) localNow() time.Time {
 	local := h.now().In(h.location)
 	// The database and API store local clock readings as timestamps without a time zone.
-	now := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), local.Nanosecond(), time.UTC)
-	body, err := run(ctx, h.queries, now)
-	if err != nil {
-		return err
-	}
-	if body == nil {
-		return c.NoContent(http.StatusOK)
-	}
-	return c.JSON(http.StatusOK, body)
+	return time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), local.Nanosecond(), time.UTC)
 }
 
 func dateOf(value time.Time) time.Time {

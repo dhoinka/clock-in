@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -123,7 +121,6 @@ func TestMonthIncludesEveryDateAndUsesStoredEvents(t *testing.T) {
 	call(t, api, http.MethodGet, "/workdays/2026-13", "", http.StatusBadRequest)
 }
 
-
 func TestRolloverChargesBlankAndOpenDaysAndKeepsFutureBookingsProjected(t *testing.T) {
 	t.Parallel()
 	now := fixedTime(t, "2026-09-07T12:00:00Z")
@@ -157,8 +154,8 @@ func setupRoutes(t *testing.T, now func() time.Time) (http.Handler, db.WorklogQu
 	if err != nil {
 		t.Fatal(err)
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	e := httpapi.New(logger, location)
+
+	e := httpapi.New(location)
 	registerRoutes(e, routes{queries: store, location: location, now: now})
 	return e, store
 }

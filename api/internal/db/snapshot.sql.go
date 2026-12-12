@@ -71,14 +71,3 @@ func (q *Queries) InvalidateSnapshotFrom(ctx context.Context, date pgtype.Date) 
 	_, err := q.db.Exec(ctx, invalidateSnapshotFrom, date)
 	return err
 }
-
-const lockSnapshot = `-- name: LockSnapshot :one
-SELECT id FROM snapshot WHERE id = 1 FOR UPDATE
-`
-
-func (q *Queries) LockSnapshot(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, lockSnapshot)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}

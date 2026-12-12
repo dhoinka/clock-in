@@ -38,6 +38,17 @@ func (q *Queries) DeleteAllWorkdays(ctx context.Context) error {
 	return err
 }
 
+const firstWorkdayDate = `-- name: FirstWorkdayDate :one
+SELECT date FROM workday ORDER BY date LIMIT 1
+`
+
+func (q *Queries) FirstWorkdayDate(ctx context.Context) (pgtype.Date, error) {
+	row := q.db.QueryRow(ctx, firstWorkdayDate)
+	var date pgtype.Date
+	err := row.Scan(&date)
+	return date, err
+}
+
 const getWorkday = `-- name: GetWorkday :one
 SELECT id, date, gross, balance FROM workday WHERE date = $1
 `

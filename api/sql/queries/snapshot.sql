@@ -1,9 +1,6 @@
 -- name: EnsureSnapshot :exec
 INSERT INTO snapshot (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
--- name: LockSnapshot :one
-SELECT id FROM snapshot WHERE id = 1 FOR UPDATE;
-
 -- name: GetSnapshotWorkday :one
 SELECT workday.* FROM snapshot JOIN workday ON workday.id = snapshot.workday_id
 WHERE snapshot.id = 1;

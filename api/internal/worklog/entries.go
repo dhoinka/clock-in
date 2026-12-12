@@ -55,9 +55,11 @@ func (h routes) replaceEntries(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, now time.Time) (any, error) {
-		return replaceDayEntries(ctx, q, date, entries, now)
-	})
+	day, err := h.replaceDayEntries(c.Request().Context(), date, entries, h.localNow())
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, day)
 }
 
 func (h routes) deleteEntry(c *echo.Context) error {
@@ -65,12 +67,14 @@ func (h routes) deleteEntry(c *echo.Context) error {
 	if err != nil {
 		return httpapi.BadRequest("Invalid entry id")
 	}
-	return h.respond(c, func(ctx context.Context, q db.WorklogQueries, now time.Time) (any, error) {
-		return nil, removeEntry(ctx, q, id, now)
-	})
+	if err := h.removeEntry(c.Request().Context(), id, h.localNow()); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusOK)
 }
 
-func replaceDayEntries(ctx context.Context, q db.WorklogQueries, date time.Time, entries []db.CreateTimeEntryParams, now time.Time) (workdayResponse, error) {
+func (h routes) replaceDayEntries(ctx context.Context, date time.Time, entries []db.CreateTimeEntryParams, now time.Time) (workdayResponse, error) {
+	q := h.queries
 	if err := q.InvalidateSnapshotFrom(ctx, asDate(date)); err != nil {
 		return workdayResponse{}, err
 	}
@@ -105,7 +109,8 @@ func replaceDayEntries(ctx context.Context, q db.WorklogQueries, date time.Time,
 	return toWorkdayResponse(day, saved, schedule.isWorkday(date)), nil
 }
 
-func removeEntry(ctx context.Context, q db.WorklogQueries, id int64, now time.Time) error {
+func (h routes) removeEntry(ctx context.Context, id int64, now time.Time) error {
+	q := h.queries
 	if err := q.InvalidateSnapshot(ctx); err != nil {
 		return err
 	}

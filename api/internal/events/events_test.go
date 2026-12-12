@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -134,9 +132,9 @@ func TestEventMutationsAndInclusiveListing(t *testing.T) {
 func TestHistoricalEventRecalculatesWorkdayBalance(t *testing.T) {
 	store := memory.New()
 	e := testRouter(store)
-	worklog.Register(e, store, time.UTC)
+	worklog.Register(e, store)
 
-	now := time.Now().UTC()
+	now := time.Now()
 	daysSinceMonday := (int(now.Weekday()) + 6) % 7
 	monday := now.AddDate(0, 0, -daysSinceMonday-7)
 	date := monday.Format(time.DateOnly)
@@ -178,7 +176,7 @@ func assertWorkday(t *testing.T, e *echo.Echo, monthPath, date, balance string, 
 }
 
 func testRouter(queries db.WorklogQueries) *echo.Echo {
-	e := httpapi.New(slog.New(slog.NewTextHandler(io.Discard, nil)), time.UTC)
+	e := httpapi.New(time.UTC)
 	Register(e, queries)
 	return e
 }

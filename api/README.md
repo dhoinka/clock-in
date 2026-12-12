@@ -6,9 +6,9 @@ This service implements the worklog, events, and settings API using Echo v5, sql
 
 Use Go 1.25 or newer and PostgreSQL. On startup, Goose applies the embedded SQL migrations before the API listens. Begin with an empty database or one already managed by Goose.
 
-The service reads persisted holidays from the events table. Holiday synchronization and development seed jobs are outside this port.
+At startup the API imports missing nationwide and Rheinland-Pfalz holidays from Spiketime as read-only events. It checks the current and next years and backfills worklog history. Startup waits up to 10 seconds for holidays. Failed years are retried on the next startup. Requests use stored events only.
 
-From `api-go/`:
+From `api/`:
 
 ```sh
 export DATABASE_URL='postgres://postgres:password@localhost:5432/postgres'
@@ -32,4 +32,4 @@ sqlc generate
 go test ./...
 ```
 
-Add new numbered SQL migrations under `sql/migrations/` rather than editing applied migrations. sqlc reads those same files. The Go unit tests do not require PostgreSQL.
+Add new numbered SQL migrations under `sql/migrations/` rather than editing applied migrations. sqlc reads those same files. The Go unit tests do not require PostgreSQL. Set `TEST_DATABASE_URL` to include the holiday import integration test, which creates and drops an isolated schema.

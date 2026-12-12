@@ -22,3 +22,6 @@ UPDATE workday SET gross = $2, balance = $3 WHERE id = $1 RETURNING *;
 
 -- name: DeleteAllWorkdays :exec
 DELETE FROM workday;
+
+-- name: FirstWorkdayDate :one
+SELECT date FROM workday ORDER BY date LIMIT 1;

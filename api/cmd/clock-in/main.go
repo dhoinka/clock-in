@@ -16,6 +16,7 @@ import (
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
 	"github.com/dhoinka/clock-in/api-go/internal/events"
+	"github.com/dhoinka/clock-in/api-go/internal/holidays"
 	"github.com/dhoinka/clock-in/api-go/internal/httpapi"
 	"github.com/dhoinka/clock-in/api-go/internal/settings"
 	"github.com/dhoinka/clock-in/api-go/internal/worklog"
@@ -24,11 +25,11 @@ import (
 )
 
 func main() {
-	logger := newLogger(os.Stdout)
+	slog.SetDefault(newLogger(os.Stdout))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, logger); err != nil {
-		logger.Error("API stopped", "error", err)
+	if err := run(ctx); err != nil {
+		slog.Error("API stopped", "error", err)
 		os.Exit(1)
 	}
 }
@@ -45,7 +46,7 @@ func newLogger(output io.Writer) *slog.Logger {
 	}))
 }
 
-func run(ctx context.Context, logger *slog.Logger) error {
+func run(ctx context.Context) error {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		return errors.New("DATABASE_URL is required")
@@ -59,6 +60,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("load TIME_ZONE: %w", err)
 	}
+
+	time.Local = location
 
 	startup, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -93,7 +96,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	defer listener.Close()
 
-	e := httpapi.New(logger, location)
+	e := httpapi.New(location)
 	queries := db.New(pool)
 	snapshotCtx, stopSnapshot := context.WithTimeout(ctx, 10*time.Second)
 	err = queries.EnsureSnapshot(snapshotCtx)
@@ -102,7 +105,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("initialize worklog snapshot: %w", err)
 	}
 
-	worklog.Register(e, queries, location)
+	holidays.Import(ctx, pool)
+
+	worklog.Register(e, queries)
 	events.Register(e, queries)
 	settings.Register(e, queries)
 	server := &http.Server{
@@ -115,7 +120,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 	result := make(chan error, 1)
 	go func() { result <- server.Serve(listener) }()
-	logger.Info("API listening", "address", listener.Addr().String(), "time_zone", location.String())
+	slog.Info("API listening", "address", listener.Addr().String(), "time_zone", location.String())
 	select {
 	case err := <-result:
 		return err
