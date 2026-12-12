@@ -40,6 +40,9 @@ func Up(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return fmt.Errorf("configure migrations: %w", err)
 	}
+	if err := adoptLiquibase(ctx, db, int64(lockID.Sum64())); err != nil {
+		return fmt.Errorf("adopt Liquibase database: %w", err)
+	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
 	}

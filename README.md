@@ -37,7 +37,17 @@ Open [http://localhost:3000](http://localhost:3000). Caddy sends `/api/**` to th
 
 Compose passes `POSTGRES_PASSWORD` to the API as `PGPASSWORD` separately from `DATABASE_URL`. Set `TIME_ZONE` to change the default of `Europe/Berlin`.
 
-**Database compatibility** — Use an empty database or one already managed by Goose. The Go baseline cannot upgrade a Kotlin/Liquibase volume directly.
+### Upgrading from Kotlin
+
+Use this revision of `docker-compose.yml` with the same Compose project, PostgreSQL volume and password. Stop the old API before the handover. Once the Go image has been published, run these commands from the deployment directory.
+
+```bash
+docker compose stop api
+docker compose pull
+docker compose up -d
+```
+
+On first startup the API automatically adopts the final single-user Liquibase schema. It keeps existing records and resets the cached balance checkpoint for recalculation. No manual SQL is needed. Earlier multi-user schemas and incomplete Liquibase installations are unsupported. If validation fails, inspect `docker compose logs api` and keep the original volume.
 
 ## Source development
 

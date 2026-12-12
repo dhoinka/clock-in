@@ -4,7 +4,9 @@ This service implements the worklog, events, and settings API using Echo v5, sql
 
 ## Run locally
 
-Use Go 1.25 or newer and PostgreSQL. On startup, Goose applies the embedded SQL migrations before the API listens. Begin with an empty database or one already managed by Goose.
+Use Go 1.25 or newer and PostgreSQL. On startup, Goose applies the embedded SQL migrations before the API listens. Empty databases and existing Goose databases use the normal migration path.
+
+For the Kotlin transition, startup recognizes the Liquibase changesets `1-single-user-baseline` and `2-persist-holidays`. It validates the business tables, records Goose baseline version 1 and clears the snapshot pointer in a single transaction. Liquibase metadata remains in place. Subsequent startups skip adoption. See the [deployment instructions](../README.md#upgrading-from-kotlin).
 
 At startup and daily at 03:00 in `TIME_ZONE`, the API imports missing nationwide and Rheinland-Pfalz holidays from Spiketime as read-only events. It checks the current and next years and backfills worklog history. Startup waits up to 10 seconds for holidays. Failed years are retried on the next import. Requests use stored events only.
 
