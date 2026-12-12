@@ -2,10 +2,10 @@
 
 ## Repository layout
 
-- `api/`: Kotlin, Spring Boot, Gradle, PostgreSQL, and Liquibase.
+- `api/`: Go, Echo, PostgreSQL, pgx, sqlc, and Goose.
 - `web/`: Angular and TypeScript frontend.
 - `docker-compose.yml`: published web/API images, PostgreSQL, and Caddy routing for the integrated stack.
-- `.github/workflows/build.yml`: main-branch build, test, image publishing, and package cleanup.
+- `.github/workflows/build.yml`: main-branch build, test, and image publishing.
 
 ## Current product behavior
 
@@ -20,9 +20,9 @@
 Run backend commands from `api/`:
 
 ```bash
-./gradlew test
-./gradlew clean build
-./gradlew bootRun
+go test ./...
+go build ./...
+go run ./cmd/clock-in
 ```
 
 Run frontend commands from `web/`:
@@ -44,21 +44,19 @@ docker compose up -d
 
 ## Backend conventions
 
-- Use Java 25 and follow the existing Kotlin and Spring patterns.
-- The main packages remain `com.gloomstone.clockin.worklog` and `com.gloomstone.clockin.shared`.
+- Use Go 1.25 or newer and gofmt. Set DATABASE_URL for local runs.
+- Keep handlers in the feature packages under `internal/`. Use services for business logic and transactions. Regenerate `internal/db` queries with `sqlc generate` after changing SQL in `sql/queries`.
 - The application is intentionally single-user and unauthenticated. Do not add accounts, identities, roles, tenant keys, or ownership filters to worklog resources.
-- Use the typed exceptions in `com.gloomstone.clockin.shared.exception`; do not expose internal exception details in API responses.
-- Keep exception-handler methods in readable block form. Unexpected exceptions must be logged with their stack trace before returning a generic HTTP 500 response.
-- Keep JSON field names aligned between Kotlin DTOs and TypeScript contracts. In particular, the event all-day field is `allDay` and must not be sent as `null`.
+- Map domain errors through `internal/httpapi`. Log unexpected errors and return a generic HTTP 500 response.
+- Keep JSON field names aligned between Go JSON tags and TypeScript contracts. In particular, the event all-day field is `allDay` and must not be sent as `null`.
 - Event mutations must invalidate the balance snapshot because events affect whether dates count as workdays.
 - Treat the snapshot as a cached balance checkpoint. Invalidate it before changing a date at or before the checkpoint, recalculate balances, and advance it to the latest calculated day. A snapshot must never move backwards or preserve an edited checkpoint balance.
-- Treat the current Liquibase changelog as the baseline schema for fresh installations. For future database changes, add new change sets rather than rewriting that baseline.
+- Treat the Goose baseline in `api/sql/migrations` as the baseline schema for fresh installations. For future database changes, add numbered migrations rather than rewriting that baseline.
 - Compose credentials are development-only dummies. Production values must come from operator-managed environment variables.
 
 ## Backend testing
 
-- Integration tests use Spring Boot, MockMvc, and an H2 database.
-- MockMvc integration tests call endpoints without authentication.
+- Set `TEST_DATABASE_URL` to a test PostgreSQL database with schema creation privileges. Without it, integration tests are skipped. HTTP tests use httptest without authentication.
 - Add regression coverage for snapshot invalidation/advancement whenever a change can affect historical balances.
 
 ## Frontend conventions

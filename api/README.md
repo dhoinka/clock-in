@@ -1,107 +1,43 @@
-# Clock In API
+# Clock In API in Go
 
-The Clock In API is a Kotlin/Spring Boot 4 service for a single global worklog. It exposes JSON endpoints for check-in state, workdays, time entries, all-day events, holidays, settings, and summary statistics.
+This service implements the worklog, events, and settings API using Echo v5, sqlc with pgx, and plain-text logs to stdout through Go’s standard `log` package. The Angular proxy already strips the `/api` prefix before forwarding requests to the backend.
 
-## Runtime stack
+## Run locally
 
-- Java 25 toolchain
-- Kotlin 2.4
-- Spring Boot Web, Validation, Data JPA, Actuator, Jackson, and Liquibase
-- PostgreSQL 18 in production
-- H2 for tests
+Use Go 1.25 or newer and PostgreSQL. On startup, Goose applies the embedded SQL migrations before the API listens. Empty databases and existing Goose databases use the normal migration path.
 
-The service listens on port 8080 by default. Endpoint mappings do not contain an `/api` prefix; the frontend development proxy and Caddy add that external routing prefix.
+For the Kotlin transition, startup recognizes the Liquibase changesets `1-single-user-baseline` and `2-persist-holidays`. It validates the business tables, records Goose baseline version 1 and clears the snapshot pointer in a single transaction. Liquibase metadata remains in place. Subsequent startups skip adoption. See the [deployment instructions](../README.md#upgrading-from-kotlin).
 
-## Running and verification
+At startup and daily at 03:00 in `TIME_ZONE`, the API imports missing nationwide and Rheinland-Pfalz holidays from Spiketime as read-only events. It checks the current and next years and backfills worklog history. Startup waits up to 10 seconds for holidays. Failed years are retried on the next import. Requests use stored events only.
 
-```bash
-./gradlew bootRun       # development server on http://localhost:8080
-./gradlew test          # unit and Spring/MockMvc integration tests
-./gradlew clean build   # clean compilation, tests, and artifact build
+From `api/`:
+
+```sh
+export DATABASE_URL='postgres://postgres:password@localhost:5432/postgres'
+go run ./cmd/clock-in
 ```
 
-Activate the `production` profile and configure PostgreSQL with:
+`HTTP_ADDR` defaults to `:8080`. `TIME_ZONE` defaults to `Europe/Berlin`, matching the Kotlin API, and controls today's date and wall-clock timestamps. Set it to the same zone used by the existing Kotlin deployment.
 
-```text
-SPRING_PROFILES_ACTIVE=production
-SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/postgres
-SPRING_DATASOURCE_USERNAME=postgres
-SPRING_DATASOURCE_PASSWORD=...
+## Code layout
+
+- `internal/events` owns event ranges, editing rules, and read-only holidays.
+- `internal/worklog` owns clock actions, entries, monthly workdays, and balance checkpoints.
+- `internal/settings` owns the work schedule and its defaults. Worklog uses those settings to classify days and calculate balances.
+- `internal/holidays` imports public holidays at startup and daily.
+- `internal/db` contains generated sqlc queries and the handwritten `Store` in `store.go`.
+
+Echo handlers validate requests and map responses. Domain services own business rules and transactions. Inside `store.WithTx`, use the callback’s `*db.Queries` for all database calls, including balance recalculation and snapshot changes.
+
+## Development
+
+```sh
+sqlc generate
+go test ./...
 ```
 
-Liquibase applies `src/main/resources/db/changelog/db.changelog-master.xml` at startup. The existing change set is the single-user baseline; add a new change set for future schema changes.
+Add new numbered SQL migrations under `sql/migrations/` rather than editing applied migrations. sqlc reads those same files. Unit tests run without PostgreSQL. Set `TEST_DATABASE_URL` to run the full suite, including persistence, API and rollback tests. Use a test database where the role can create schemas. Each test creates and drops its own schema.
 
-## HTTP API
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/status` | Current check-in state, gross time, and running balance |
-| `POST` | `/status` | Record the next check-in or check-out |
-| `GET` | `/workdays/{yyyy-MM}` | Calculated rows for a month; defaults to the current month |
-| `GET` | `/workdays/export` | Complete calculated worklog |
-| `DELETE` | `/workdays` | Delete all workdays and entries |
-| `GET` | `/entries?type=standard\|correction` | List entries, optionally filtered by type |
-| `PUT` | `/entries` | Replace all entries for one date |
-| `DELETE` | `/entries/{id}` | Delete one entry |
-| `GET` | `/events` | List all events |
-| `GET` | `/events?from=yyyy-MM-dd&to=yyyy-MM-dd` | List events overlapping an inclusive range; both parameters are required |
-| `POST` | `/events` | Create an all-day event |
-| `PUT` | `/events/{id}` | Update an event |
-| `DELETE` | `/events/{id}` | Delete an event |
-| `GET` | `/holidays/{year}` | Resolve public holidays; defaults to the current year |
-| `GET/PUT` | `/settings` | Read or replace working hours, break time, and working-day bitmask |
-| `GET` | `/worklog/stats` | Average start/end statistics |
-| `GET` | `/actuator/health` | Health endpoint exposed by Actuator |
-
-Dates use ISO `yyyy-MM-dd`; standard entry timestamps use ISO local date-time values. Duration strings are signed combinations of days, hours, minutes, seconds, and milliseconds, for example `8h`, `-30m`, or `1h 15m`.
-
-An event request uses this contract:
-
-```json
-{
-  "title": "Annual leave",
-  "type": "vacation",
-  "start": "2026-09-14",
-  "end": "2026-09-18",
-  "allDay": true
-}
+```sh
+TEST_DATABASE_URL=postgres://localhost/clock_in_test go test -count=1 ./...
 ```
-
-`title`, `type`, `start`, and `end` are required. The end date must not precede the start date. The API enum accepts `none`, `vacation`, `sick`, and `other`; the web booking flow exposes the latter three. The service forces `allDay` to `true` and assigns `new` status when creating an event.
-
-Holiday data is fetched from the Spiketime Feiertag API, cached per year, and filtered to nationwide or Rhineland-Palatinate holidays. Remote failures are logged and produce an empty holiday list.
-
-## Balance calculation and snapshots
-
-`WorklogService` calculates each day chronologically from configured working hours, break time, working weekdays, holidays, events, standard entries, and corrections. Calculated gross and balance values are persisted on `Workday`.
-
-The singleton `Snapshot` is a cached balance checkpoint:
-
-1. Reads begin calculation at the snapshot workday instead of loading the complete history.
-2. A time-entry mutation at or before that date invalidates the checkpoint before changing data.
-3. Event mutations invalidate the checkpoint because events change workday classification.
-4. After a successful balance calculation, the snapshot advances to the latest calculated day and never moves backwards.
-
-When changing anything that can alter historical balances, preserve this invalidation-before-mutation and advancement-after-calculation ordering and add regression tests for it.
-
-## Error handling
-
-Expected client failures use typed exceptions from `shared/exception` and return structured 4xx responses. Unexpected exceptions are logged with their stack trace and returned as a generic HTTP 500 response; internal exception details must not be exposed to clients.
-
-## Source layout
-
-```text
-src/main/kotlin/com/gloomstone/clockin/
-├── config/                 Spring configuration
-├── shared/exception/       API error types and global handler
-└── worklog/
-    ├── controller/         HTTP endpoints
-    ├── domain/             JPA entities and enums
-    ├── dto/                Transport contracts
-    ├── mapper/             Entity/DTO conversion
-    ├── repository/         Spring Data repositories
-    ├── service/            Worklog behavior and integrations
-    └── util/               Duration formatting and parsing
-```
-
-The API is intentionally unauthenticated. Do not add user IDs or ownership filters to domain records; protect access outside the application.

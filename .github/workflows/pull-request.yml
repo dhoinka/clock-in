@@ -14,23 +14,34 @@ jobs:
   api-tests:
     name: API tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Java
-        uses: actions/setup-java@v6
+      - name: Set up Go
+        uses: actions/setup-go@v6
         with:
-          distribution: temurin
-          java-version: "25"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
 
       - name: Test API
         working-directory: api
-        run: ./gradlew test
+        env:
+          TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+        run: go test -race -count=1 ./...
 
   web-tests:
     name: Web tests
