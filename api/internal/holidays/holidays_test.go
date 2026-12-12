@@ -16,7 +16,7 @@ import (
 )
 
 const sample = `[
- {"Datum":"2026-01-01","Feiertag":{"Name":"National","Laender":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]}},
+ {"Datum":"2026-01-01T00:00:00","Feiertag":{"Name":"National","Laender":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]}},
  {"Datum":"2026-06-04","Feiertag":{"Name":"Regional","Laender":[{"Abkuerzung":"BY"},{"Abkuerzung":"RP"}]}},
  {"Datum":"2026-03-08","Feiertag":{"Name":"Berlin","Laender":[{"Abkuerzung":"BE"}]}}
 ]`

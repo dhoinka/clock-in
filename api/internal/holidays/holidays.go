@@ -108,7 +108,7 @@ func fetch(ctx context.Context, url string, year int) (*db.ImportHolidaysParams,
 	}
 	events := &db.ImportHolidaysParams{SyncYear: int32(year)}
 	for _, h := range holidays {
-		date, err := time.Parse(time.DateOnly, h.Date)
+		date, err := time.Parse(time.DateOnly, strings.TrimSuffix(h.Date, "T00:00:00"))
 		if err != nil || date.Year() != year || strings.TrimSpace(h.Details.Name) == "" {
 			return nil, fmt.Errorf("invalid holiday for %d", year)
 		}
