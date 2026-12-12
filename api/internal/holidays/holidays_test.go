@@ -36,13 +36,11 @@ func TestFetch(t *testing.T) {
 	}))
 	defer server.Close()
 	events, err := fetch(t.Context(), server.URL+"/", 2026)
-	if err != nil || len(events) != 2 || events[0].Title.String != "National" || events[1].Title.String != "Regional" {
+	if err != nil || len(events.Names) != 2 || events.Names[0] != "National" || events.Names[1] != "Regional" {
 		t.Fatalf("events %v, error %v", events, err)
 	}
-	for _, e := range events {
-		if !e.AllDay || e.Type.String != "HOLIDAY" || e.Status.String != "APPROVED" || !e.StartDate.Valid || e.StartDate != e.EndDate {
-			t.Fatalf("bad event %+v", e)
-		}
+	if len(events.Dates) != 2 || events.Dates[0].Time.Format(time.DateOnly) != "2026-01-01" || events.Dates[1].Time.Format(time.DateOnly) != "2026-06-04" {
+		t.Fatalf("dates %v", events.Dates)
 	}
 	for _, invalid := range []string{"null", "[", sample + "garbage", strings.Replace(sample, "National", "", 1), strings.Replace(sample, "2026-01-01", "2025-01-01", 1)} {
 		body.Store(invalid)
@@ -96,7 +94,7 @@ func TestImportRetriesAndInvalidatesSnapshot(t *testing.T) {
 	defer server.Close()
 	q := db.New(pool)
 	for range 2 {
-		if err := importYear(ctx, pool, server.URL+"/", 2026); err == nil {
+		if err := importYear(ctx, q, server.URL+"/", 2026); err == nil {
 			t.Fatal("expected import failure")
 		}
 		if loaded, err := q.HolidayYearLoaded(ctx, 2026); err != nil || loaded {
@@ -110,7 +108,7 @@ func TestImportRetriesAndInvalidatesSnapshot(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if err := importYear(ctx, pool, server.URL+"/", 2026); err != nil {
+		if err := importYear(ctx, q, server.URL+"/", 2026); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -123,5 +121,10 @@ func TestImportRetriesAndInvalidatesSnapshot(t *testing.T) {
 	events, err := q.ListEvents(ctx)
 	if err != nil || len(events) != 4 || events[0].Title.String != "prior" || events[1].Title.String != "keep" || events[2].Title.String != "National" || events[3].Title.String != "Regional" {
 		t.Fatalf("events %v %v", events, err)
+	}
+	for _, e := range events[2:] {
+		if !e.AllDay || e.Type.String != "HOLIDAY" || e.Status.String != "APPROVED" || !e.StartDate.Valid || e.StartDate != e.EndDate {
+			t.Fatalf("bad event %+v", e)
+		}
 	}
 }

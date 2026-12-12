@@ -105,7 +105,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("initialize worklog snapshot: %w", err)
 	}
 
-	holidays.Import(ctx, pool)
+	holidays.Import(ctx, queries)
 
 	worklog.Register(e, queries)
 	events.Register(e, queries)

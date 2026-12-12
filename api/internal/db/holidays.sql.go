@@ -11,30 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const claimHolidayYear = `-- name: ClaimHolidayYear :execrows
-INSERT INTO holiday_sync (sync_year, fetched_at) VALUES ($1, LOCALTIMESTAMP)
-ON CONFLICT (sync_year) DO NOTHING
-`
-
-func (q *Queries) ClaimHolidayYear(ctx context.Context, syncYear int32) (int64, error) {
-	result, err := q.db.Exec(ctx, claimHolidayYear, syncYear)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteYearHolidays = `-- name: DeleteYearHolidays :exec
-DELETE FROM event WHERE type = 'HOLIDAY'
-AND start_date >= $1::date
-AND start_date < $1::date + INTERVAL '1 year'
-`
-
-func (q *Queries) DeleteYearHolidays(ctx context.Context, yearStart pgtype.Date) error {
-	_, err := q.db.Exec(ctx, deleteYearHolidays, yearStart)
-	return err
-}
-
 const holidayYearLoaded = `-- name: HolidayYearLoaded :one
 SELECT EXISTS (SELECT 1 FROM holiday_sync WHERE sync_year = $1)
 `
@@ -44,4 +20,34 @@ func (q *Queries) HolidayYearLoaded(ctx context.Context, syncYear int32) (bool, 
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const importHolidays = `-- name: ImportHolidays :exec
+WITH removed AS (
+    DELETE FROM event
+    WHERE type = 'HOLIDAY'
+      AND start_date >= make_date($1::int, 1, 1)
+      AND start_date < make_date(($1::int) + 1, 1, 1)
+), imported AS (
+    INSERT INTO event (title, start_date, end_date, all_day, type, status)
+    SELECT name, day, day, true, 'HOLIDAY', 'APPROVED'
+    FROM (SELECT unnest($2::text[]) AS name, unnest($3::date[]) AS day) AS holidays
+), invalidated AS (
+    UPDATE snapshot SET workday_id = NULL
+    FROM workday
+    WHERE snapshot.id = 1 AND snapshot.workday_id = workday.id
+      AND workday.date >= make_date($1::int, 1, 1)
+)
+INSERT INTO holiday_sync (sync_year, fetched_at) VALUES ($1, LOCALTIMESTAMP)
+`
+
+type ImportHolidaysParams struct {
+	SyncYear int32
+	Names    []string
+	Dates    []pgtype.Date
+}
+
+func (q *Queries) ImportHolidays(ctx context.Context, arg ImportHolidaysParams) error {
+	_, err := q.db.Exec(ctx, importHolidays, arg.SyncYear, arg.Names, arg.Dates)
+	return err
 }
