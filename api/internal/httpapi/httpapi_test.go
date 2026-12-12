@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,8 +17,8 @@ import (
 
 func TestErrorResponses(t *testing.T) {
 	var logs bytes.Buffer
-	defer slog.SetDefault(slog.Default())
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&logs)
 
 	e := New(time.UTC)
 	e.GET("/conflict", func(c *echo.Context) error { return echo.NewHTTPError(http.StatusConflict, "Already exists") })
@@ -53,7 +53,7 @@ func TestErrorResponses(t *testing.T) {
 			}
 		})
 	}
-	for _, detail := range []string{"private database detail", "private panic detail", "stack="} {
+	for _, detail := range []string{"private database detail", "private panic detail", "goroutine "} {
 		if !strings.Contains(logs.String(), detail) {
 			t.Errorf("log missing %q", detail)
 		}

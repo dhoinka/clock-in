@@ -3,9 +3,8 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"log/slog"
+	"log"
 	"net/http"
 	"runtime/debug"
 	"time"
@@ -65,8 +64,7 @@ func New(location *time.Location) *echo.Echo {
 				err = panicErr.Err
 				stack = panicErr.Stack
 			}
-			slog.ErrorContext(c.Request().Context(), "Unhandled request error",
-				"method", c.Request().Method, "path", c.Request().URL.Path, "error", err, "stack", string(stack))
+			log.Printf("Unhandled request error on %s %s: %v\n%s", c.Request().Method, c.Request().URL.EscapedPath(), err, stack)
 		}
 		if writeErr := c.JSON(status, errorResponse{
 			Timestamp: time.Now().In(location).Format("2006-01-02T15:04:05.999999999"),
@@ -74,7 +72,7 @@ func New(location *time.Location) *echo.Echo {
 			Error:     http.StatusText(status),
 			Message:   message,
 		}); writeErr != nil {
-			slog.ErrorContext(c.Request().Context(), "Write error response", "error", writeErr)
+			log.Printf("Failed to write error response: %v", writeErr)
 		}
 	}
 
@@ -84,10 +82,7 @@ func New(location *time.Location) *echo.Echo {
 		LogMethod:   true,
 		LogStatus:   true,
 		LogValuesFunc: func(c *echo.Context, v middleware.RequestLoggerValues) error {
-			path := c.Request().URL.Path
-			message := fmt.Sprintf("%s %s → %d (%s)", v.Method, path, v.Status, v.Latency.Round(time.Microsecond))
-			slog.InfoContext(c.Request().Context(), message,
-				"method", v.Method, "path", path, "status", v.Status, "duration", v.Latency)
+			log.Printf("%s %s → %d (%s)", v.Method, c.Request().URL.EscapedPath(), v.Status, v.Latency.Round(time.Microsecond))
 			return nil
 		},
 	}))

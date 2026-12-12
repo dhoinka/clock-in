@@ -4,8 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -25,25 +24,12 @@ import (
 )
 
 func main() {
-	slog.SetDefault(newLogger(os.Stdout))
+	log.SetOutput(os.Stdout)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx); err != nil {
-		slog.Error("API stopped", "error", err)
-		os.Exit(1)
+		log.Fatalf("API stopped: %v", err)
 	}
-}
-
-func newLogger(output io.Writer) *slog.Logger {
-	return slog.New(slog.NewJSONHandler(output, &slog.HandlerOptions{
-		ReplaceAttr: func(groups []string, attr slog.Attr) slog.Attr {
-			// Cloud Logging uses the top-level message field as the log summary.
-			if len(groups) == 0 && attr.Key == slog.MessageKey {
-				attr.Key = "message"
-			}
-			return attr
-		},
-	}))
 }
 
 func run(ctx context.Context) error {
@@ -123,7 +109,7 @@ func run(ctx context.Context) error {
 
 	result := make(chan error, 1)
 	go func() { result <- server.Serve(listener) }()
-	slog.Info("API listening", "address", listener.Addr().String(), "time_zone", location.String())
+	log.Printf("API listening on %s (%s)", listener.Addr(), location)
 	select {
 	case err := <-result:
 		return err

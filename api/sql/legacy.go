@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
+	"log"
 
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/database"
@@ -64,7 +64,7 @@ func adoptLiquibase(ctx context.Context, db *sql.DB, lockID int64) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	slog.Info("Adopted single-user Liquibase schema as Goose version 1")
+	log.Print("Adopted single-user Liquibase schema as Goose version 1")
 	return nil
 }
 

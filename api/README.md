@@ -1,6 +1,6 @@
 # Clock In API in Go
 
-This service implements the worklog, events, and settings API using Echo v5, sqlc with pgx, and structured JSON logs through `log/slog`. The Angular proxy already strips the `/api` prefix before forwarding requests to the backend.
+This service implements the worklog, events, and settings API using Echo v5, sqlc with pgx, and plain-text logs to stdout through Go’s standard `log` package. The Angular proxy already strips the `/api` prefix before forwarding requests to the backend.
 
 ## Run locally
 

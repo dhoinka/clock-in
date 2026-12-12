@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -46,13 +46,13 @@ func Import(ctx context.Context, queries *db.Queries) {
 	first := current
 	day, err := queries.FirstWorkdayDate(ctx)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		slog.Warn("Could not check worklog history", "error", err)
+		log.Printf("Could not check worklog history: %v", err)
 	} else if day.Valid {
 		first = min(current, day.Time.Year())
 	}
 	for year := current + 1; year >= first && ctx.Err() == nil; year-- {
 		if err := importYear(ctx, queries, provider, year); err != nil {
-			slog.Warn("Holiday import failed, will retry on the next import", "year", year, "error", err)
+			log.Printf("Holiday import for %d failed, will retry on the next import: %v", year, err)
 		}
 	}
 }
