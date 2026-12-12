@@ -23,7 +23,7 @@ services:
       PGPASSWORD: "${POSTGRES_PASSWORD:-local-postgres-password-change-before-deployment}"
 
   postgres:
-    image: postgres:18
+    image: postgres:19
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 2s
