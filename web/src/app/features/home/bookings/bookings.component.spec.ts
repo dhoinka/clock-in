@@ -1,3 +1,4 @@
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { endOfMonth } from 'date-fns';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,6 +55,14 @@ describe('BookingsComponent', () => {
     await TestBed.configureTestingModule({
       imports: [BookingsComponent],
       providers: [
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              queryParamMap: convertToParamMap({ date: '2026-09-04' }),
+            },
+          },
+        },
         { provide: WorklogService, useValue: worklogService },
         { provide: EventService, useValue: eventService },
         { provide: ZardDialogService, useValue: { create: vi.fn() } },
@@ -61,6 +70,13 @@ describe('BookingsComponent', () => {
     }).compileComponents();
     fixture = TestBed.createComponent(BookingsComponent);
     component = fixture.componentInstance;
+  });
+
+  it('opens the requested booking after loading its month', async () => {
+    const edit = vi.spyOn(component, 'openEditDialog');
+    await component.ngOnInit();
+    expect(worklogService.getWorkdaysByMonth).toHaveBeenCalledWith('2026-09');
+    expect(edit).toHaveBeenCalledWith(workday);
   });
 
   it('loads workdays and all events together and keeps overlapping ranges', async () => {

@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   signal,
   computed,
@@ -6,21 +7,27 @@ import {
   OnInit,
   OnDestroy,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { NgIcon } from '@ng-icons/core';
 import { format, getHours } from 'date-fns';
 import { WorklogService } from '@/core/services/worklog.service';
 import { ZardButtonComponent } from '@/shared/components/button';
-import { CheckInModel } from '@/core/models/worklog.model';
+import { StatusResponse } from '@/core/models/worklog.model';
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-checkin',
-  imports: [ZardButtonComponent, NgIcon],
+  host: { '(window:focus)': 'refresh()' },
+  imports: [RouterLink, ZardButtonComponent, NgIcon],
   templateUrl: './checkin.component.html',
 })
 export class CheckinComponent implements OnInit, OnDestroy {
   private worklogService = inject(WorklogService);
 
-  model = signal<CheckInModel>({ checkedIn: false, balance: '', gross: '' });
+  model = signal<StatusResponse | null>(null);
+  failed = signal(false);
+  private revision = 0;
+  private polling = false;
   currentTime = signal(new Date());
   isLoading = signal(false);
 
@@ -34,15 +41,20 @@ export class CheckinComponent implements OnInit, OnDestroy {
     return 'evening';
   });
 
-  readonly formattedTime = computed(() => format(this.currentTime(), 'PPpp'));
+  readonly formattedTime = computed(() =>
+    format(this.currentTime(), 'EEE, d MMM · HH:mm:ss'),
+  );
 
   ngOnInit(): void {
     this.timeInterval = setInterval(() => {
-      this.currentTime.set(new Date());
+      const now = new Date();
+      if (now.toDateString() !== this.currentTime().toDateString())
+        void this.refresh();
+      this.currentTime.set(now);
     }, 1000);
 
-    this.fetchBalance();
-    this.balanceInterval = setInterval(() => this.fetchBalance(), 10000);
+    this.refresh();
+    this.balanceInterval = setInterval(() => this.refresh(), 10000);
   }
 
   ngOnDestroy(): void {
@@ -50,30 +62,30 @@ export class CheckinComponent implements OnInit, OnDestroy {
     if (this.balanceInterval) clearInterval(this.balanceInterval);
   }
 
-  private async fetchBalance(): Promise<void> {
+  async refresh(): Promise<void> {
+    if (this.isLoading() || this.polling) return;
+    this.polling = true;
+    const revision = this.revision;
     try {
-      const balance = await this.worklogService.getStatus();
-      this.model.set({
-        checkedIn: balance.checkedIn ?? false,
-        balance: balance.balance ?? '',
-        gross: balance.gross ?? '',
-      });
-    } catch (error) {
-      console.error('Failed to fetch balance:', error);
+      const status = await this.worklogService.getStatus();
+      if (revision !== this.revision) return;
+      this.model.set(status);
+      this.failed.set(false);
+    } catch {
+      if (revision === this.revision) this.failed.set(true);
+    } finally {
+      this.polling = false;
     }
   }
 
   async handleClick(): Promise<void> {
+    if (this.isLoading() || this.failed() || !this.model()) return;
+    this.revision++;
     this.isLoading.set(true);
     try {
-      const result = await this.worklogService.postStatus();
-      this.model.set({
-        checkedIn: result.checkedIn ?? false,
-        balance: result.balance ?? '',
-        gross: result.gross ?? '',
-      });
-    } catch (error) {
-      console.error('Check-in failed:', error);
+      this.model.set(await this.worklogService.postStatus());
+    } catch {
+      this.failed.set(true);
     } finally {
       this.isLoading.set(false);
     }

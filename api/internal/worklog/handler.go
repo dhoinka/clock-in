@@ -38,13 +38,15 @@ func worklogError(err error) error {
 }
 
 type statusResponse struct {
-	CheckedIn bool   `json:"checkedIn"`
-	Gross     string `json:"gross"`
-	Balance   string `json:"balance"`
+	Dashboard Dashboard `json:"dashboard"`
+	CheckedIn bool      `json:"checkedIn"`
+	Gross     string    `json:"gross"`
+	Balance   string    `json:"balance"`
 }
 
 func toStatusResponse(status Status) statusResponse {
 	return statusResponse{
+		Dashboard: status.Dashboard,
 		CheckedIn: status.CheckedIn,
 		Gross:     duration.Format(status.Gross),
 		Balance:   duration.Format(status.Balance),

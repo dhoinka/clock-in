@@ -148,7 +148,13 @@ func calculateDay(date, now time.Time, entries []db.TimeEntry, previous *time.Du
 }
 
 func calculateGross(entries []db.TimeEntry, now time.Time, breakTime time.Duration) time.Duration {
-	var gross time.Duration
+	return measureWork(entries, now, breakTime).gross
+}
+
+type workTotals struct{ gross, deducted time.Duration }
+
+func measureWork(entries []db.TimeEntry, now time.Time, breakTime time.Duration) workTotals {
+	var totals workTotals
 	firstStandard := true
 	startOfDay := dateOf(now)
 	for _, entry := range entries {
@@ -162,11 +168,12 @@ func calculateGross(entries []db.TimeEntry, now time.Time, breakTime time.Durati
 		case entry.StartTs.Valid && entry.StartTs.Time.After(startOfDay):
 			worked = now.Sub(entry.StartTs.Time)
 		}
-		gross += worked
+		totals.gross += worked
 		if firstStandard && worked > 6*time.Hour {
-			gross -= breakTime
+			totals.deducted = breakTime
+			totals.gross -= breakTime
 		}
 		firstStandard = false
 	}
-	return gross
+	return totals
 }

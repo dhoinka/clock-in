@@ -38,7 +38,8 @@ func TestHistoricalEntriesRecalculateAndAdvanceCheckpoint(t *testing.T) {
 	expectDayTotals(t, edited, "6h 30m", "-1h 30m")
 	expectCheckpoint(t, queries, "2026-09-08", -90*time.Minute)
 	status := decode[statusResponse](t, call(t, api, http.MethodGet, "/status", "", http.StatusOK))
-	if status != (statusResponse{Gross: "8h", Balance: "-1h 30m"}) {
+	if status.CheckedIn != false || status.Gross != "8h" || status.Balance != "-1h 30m" ||
+		status.Dashboard.Progress != 100 {
 		t.Fatalf("unexpected current status: %+v", status)
 	}
 
@@ -69,12 +70,14 @@ func TestClockActionUsesLocalTimeAndPreservesCorrectionEntry(t *testing.T) {
 	api, _ := setupRoutes(t, func() time.Time { return now })
 	putDay(t, api, "2026-09-08", `[{"type":"correction","duration":"-1h"}]`)
 	clockIn := decode[statusResponse](t, call(t, api, http.MethodPost, "/status", "{}", http.StatusOK))
-	if clockIn != (statusResponse{CheckedIn: true, Gross: "0m", Balance: "-1h"}) {
+	if clockIn.CheckedIn != true || clockIn.Gross != "0m" || clockIn.Balance != "-1h" ||
+		clockIn.Dashboard.PendingBreak != "30m" || clockIn.Dashboard.OvertimeBalance != "0m" {
 		t.Fatalf("unexpected check-in status: %+v", clockIn)
 	}
 	now = now.Add(7 * time.Hour)
 	clockOut := decode[statusResponse](t, call(t, api, http.MethodPost, "/status", "{}", http.StatusOK))
-	if clockOut != (statusResponse{Gross: "6h 30m", Balance: "-2h 30m"}) {
+	if clockOut.CheckedIn != false || clockOut.Gross != "6h 30m" || clockOut.Balance != "-2h 30m" ||
+		clockOut.Dashboard.DeductedBreak != "30m" || clockOut.Dashboard.RemainingWork != "1h 30m" {
 		t.Fatalf("unexpected check-out status: %+v", clockOut)
 	}
 	entries := decode[[]entryResponse](t, call(t, api, http.MethodGet, "/entries", "", http.StatusOK))

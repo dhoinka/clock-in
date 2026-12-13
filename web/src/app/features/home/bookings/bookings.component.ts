@@ -6,6 +6,7 @@ import {
   OnInit,
   signal,
 } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { NgIcon } from '@ng-icons/core';
 import {
@@ -14,6 +15,8 @@ import {
   endOfMonth,
   format,
   isSameMonth,
+  parseISO,
+  isValid,
   startOfMonth,
 } from 'date-fns';
 
@@ -75,8 +78,20 @@ export class BookingsComponent implements OnInit {
     format(this.currentMonth(), 'MMMM yyyy'),
   );
 
+  private readonly route = inject(ActivatedRoute);
+
   async ngOnInit(): Promise<void> {
+    const date = this.route.snapshot.queryParamMap.get('date');
+    if (date && isValid(parseISO(date))) {
+      this.currentMonth.set(startOfMonth(parseISO(date)));
+    }
     await this.loadBookings();
+    if (date) {
+      const row = this.bookingsMonth().find(
+        (day) => format(day.date, 'yyyy-MM-dd') === date,
+      );
+      if (row) this.openEditDialog(row);
+    }
   }
 
   async navigate(direction: 'prev' | 'next' | 'today'): Promise<void> {

@@ -1,42 +1,153 @@
-<div class="w-full">
-  <div class="flex justify-center">
-    <div class="mt-28 sm:mt-10">
-      <div class="flex flex-col items-center">
-        <h1 class="text-2xl sm:text-3xl font-light text-center mb-8">
-          Good <span class="font-medium">{{ greeting() }}</span>
-        </h1>
-
-        <div class="mb-3 flex justify-between items-center gap-8">
-          @if (model().checkedIn) {
-            <div class="flex flex-col justify-center">
-              <span class="text-lg text-muted-foreground">
-                You're working for
-                <strong class="text-foreground">{{ model().gross }}</strong>
-              </span>
-            </div>
+<section class="mx-auto mt-6 max-w-4xl sm:mt-12">
+  <header class="mb-6 flex flex-wrap items-baseline justify-between gap-2">
+    <h1 class="text-2xl font-semibold tracking-tight">Good {{ greeting() }}</h1>
+    <span class="text-muted-foreground text-sm tabular-nums">{{
+      formattedTime()
+    }}</span>
+  </header>
+  @if (failed()) {
+    <div role="alert" class="rounded-xl border p-6">
+      Couldn’t confirm your status.
+      <button z-button (click)="refresh()">Retry</button>
+    </div>
+  } @else if (model(); as status) {
+    @let day = status.dashboard;
+    @if (day.missingCheckout; as missing) {
+      <aside
+        role="status"
+        class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+      >
+        <div>
+          <strong
+            >Missing checkout on {{ missing.date }} · Started at
+            {{ missing.start.slice(11, 16) }}</strong
+          >
+          <p>
+            Your balance may change after you fix it.
+            @if (missing.dateCount > 1) {
+              {{ missing.dateCount - 1 }} more to review.
+            }
+          </p>
+        </div>
+        <a
+          routerLink="/bookings"
+          [queryParams]="{ date: missing.date }"
+          class="font-medium underline underline-offset-4"
+          >Review booking</a
+        >
+      </aside>
+    }
+    <div class="grid gap-4 lg:grid-cols-[1.8fr_1fr]">
+      <article
+        class="bg-card flex flex-col justify-between gap-8 rounded-2xl border p-6 shadow-sm sm:p-8"
+      >
+        <div>
+          @if (day.target === '0m') {
+            <h2 class="text-3xl font-semibold">No work scheduled</h2>
+          } @else if (day.progress === 100) {
+            <h2 class="text-3xl font-semibold">
+              {{ status.checkedIn ? 'You can leave now' : 'Done for today' }}
+            </h2>
+          } @else {
+            @if (day.expectedCheckout; as finish) {
+              <h2 class="text-muted-foreground font-medium">
+                {{
+                  status.checkedIn
+                    ? 'Expected checkout'
+                    : status.gross === '0m'
+                      ? 'Check in now to finish at'
+                      : 'Resume now to finish at'
+                }}
+              </h2>
+              <p
+                class="my-3 text-6xl font-semibold tracking-tight tabular-nums sm:text-7xl"
+              >
+                {{ finish.slice(11, 16) }}
+              </p>
+            } @else {
+              <h2 class="mb-3 text-2xl font-semibold">
+                Target won’t be reached today
+              </h2>
+            }
+            <p>
+              {{ day.remainingWork }} work left
+              @if (day.pendingBreak !== '0m') {
+                + {{ day.pendingBreak }} automatic break
+              }
+            </p>
           }
-
+          @if (day.deductedBreak !== '0m') {
+            <p class="text-muted-foreground mt-1 text-sm">
+              {{ day.deductedBreak }} break already deducted
+            </p>
+          }
+        </div>
+        <div>
+          @if (day.target !== '0m') {
+            <progress
+              aria-label="Daily progress"
+              class="h-3 w-full overflow-hidden rounded-full accent-emerald-600 [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-emerald-600"
+              max="100"
+              [value]="day.progress"
+            ></progress>
+            <div class="mt-2 flex justify-between text-sm">
+              <span>{{ status.gross }} worked of {{ day.target }} today</span
+              ><strong>{{ day.progress }}%</strong>
+            </div>
+          } @else {
+            {{ status.gross }} worked today
+          }
+        </div>
+      </article>
+      <div class="bg-card divide-y rounded-2xl border shadow-sm">
+        <div class="space-y-4 p-6">
+          <p role="status" class="flex items-center gap-2 font-medium">
+            <span
+              class="size-2 rounded-full"
+              [class]="
+                status.checkedIn ? 'bg-emerald-600' : 'bg-muted-foreground'
+              "
+            ></span>
+            @if (day.sessionStart; as start) {
+              Checked in since {{ start.slice(11, 16) }}
+            } @else {
+              Checked out
+            }
+          </p>
           <button
             z-button
-            (click)="handleClick()"
-            [disabled]="isLoading()"
-            zShape="circle"
-            class="h-14 w-14 shadow-lg hover:shadow-xl"
+            class="h-12 w-full"
             data-cy="checkin"
+            [disabled]="isLoading()"
+            (click)="handleClick()"
           >
-            @if (model().checkedIn) {
-              <ng-icon name="lucideSquare" />
+            @if (status.checkedIn) {
+              <ng-icon name="lucideSquare" /> Check out
             } @else {
-              <ng-icon name="lucidePlay" />
+              <ng-icon name="lucidePlay" /> Check in
             }
           </button>
         </div>
-
-        <!-- Display current time -->
-        <div class="text-sm text-muted-foreground mt-4">
-          {{ formattedTime() }}
+        <div class="p-6">
+          <h2 class="text-muted-foreground text-sm">Overtime balance</h2>
+          <p class="my-1 text-3xl font-semibold tabular-nums">
+            {{ day.overtimeBalance }}
+          </p>
+          <p class="text-muted-foreground text-sm">
+            Through
+            {{
+              day.balanceThrough === day.asOf.slice(0, 10)
+                ? 'today'
+                : 'yesterday'
+            }}
+            @if (day.missingCheckout) {
+              · Provisional
+            }
+          </p>
         </div>
       </div>
     </div>
-  </div>
-</div>
+  } @else {
+    <p role="status">Loading today’s hours…</p>
+  }
+</section>

@@ -35,7 +35,7 @@ func currentStatus(ctx context.Context, q *db.Queries, now time.Time) (Status, e
 	date := asDate(dateOf(now))
 	day, err := q.GetWorkday(ctx, date)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Status{}, nil
+		return emptyStatus(ctx, q, now)
 	}
 	if err != nil {
 		return Status{}, err
@@ -44,9 +44,7 @@ func currentStatus(ctx context.Context, q *db.Queries, now time.Time) (Status, e
 	if err != nil {
 		return Status{}, err
 	}
-	if len(entries) == 0 {
-		return Status{}, nil
-	}
+
 	return recalculateStatus(ctx, q, date, entries, now)
 }
 
@@ -97,7 +95,12 @@ func recalculateStatus(ctx context.Context, q *db.Queries, date pgtype.Date, ent
 	if err != nil {
 		return Status{}, err
 	}
+	dashboard, err := buildDashboard(ctx, q, entries, now, time.Duration(day.Balance.Int64))
+	if err != nil {
+		return Status{}, err
+	}
 	return Status{
+		Dashboard: dashboard,
 		CheckedIn: slices.ContainsFunc(entries, isOpen),
 		Gross:     time.Duration(day.Gross.Int64),
 		Balance:   time.Duration(day.Balance.Int64),

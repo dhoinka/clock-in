@@ -5,18 +5,31 @@ export type EventType = 'none' | 'vacation' | 'sick' | 'other' | 'holiday';
 export type EventStatus = 'new' | 'approved';
 
 export const statusResponseSchema = z.object({
+  dashboard: z.object({
+    asOf: z.string(),
+    sessionStart: z.string().nullable(),
+    expectedCheckout: z.string().nullable(),
+    target: z.string(),
+    remainingWork: z.string(),
+    progress: z.number().int().min(0).max(100),
+    pendingBreak: z.string(),
+    deductedBreak: z.string(),
+    overtimeBalance: z.string(),
+    balanceThrough: z.string(),
+    missingCheckout: z
+      .object({
+        date: z.string(),
+        start: z.string(),
+        dateCount: z.number().int().positive(),
+      })
+      .nullable(),
+  }),
   checkedIn: z.boolean(),
   gross: z.string().nullable(),
   balance: z.string().nullable(),
 });
 
 export type StatusResponse = z.infer<typeof statusResponseSchema>;
-
-export interface CheckInModel {
-  checkedIn: boolean;
-  balance: string;
-  gross: string;
-}
 
 export interface Entry {
   id?: number;

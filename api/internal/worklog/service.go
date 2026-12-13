@@ -31,6 +31,7 @@ type Day struct {
 }
 
 type Status struct {
+	Dashboard Dashboard
 	CheckedIn bool
 	Gross     time.Duration
 	Balance   time.Duration

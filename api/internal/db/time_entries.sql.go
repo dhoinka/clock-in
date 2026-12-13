@@ -169,6 +169,28 @@ func (q *Queries) ListTimeEntriesForWorkdays(ctx context.Context, workdayIds []i
 	return items, nil
 }
 
+const oldestMissingCheckout = `-- name: OldestMissingCheckout :one
+SELECT w.date, min(e.start_ts)::timestamp AS started, count(*) OVER () AS date_count
+FROM workday w JOIN time_entry e ON e.workday_id = w.id
+WHERE w.date < $1 AND e.type = 'STANDARD' AND e.start_ts IS NOT NULL AND e.end_ts IS NULL
+GROUP BY w.date
+ORDER BY w.date
+LIMIT 1
+`
+
+type OldestMissingCheckoutRow struct {
+	Date      pgtype.Date
+	Started   pgtype.Timestamp
+	DateCount int64
+}
+
+func (q *Queries) OldestMissingCheckout(ctx context.Context, date pgtype.Date) (OldestMissingCheckoutRow, error) {
+	row := q.db.QueryRow(ctx, oldestMissingCheckout, date)
+	var i OldestMissingCheckoutRow
+	err := row.Scan(&i.Date, &i.Started, &i.DateCount)
+	return i, err
+}
+
 const updateTimeEntryEnd = `-- name: UpdateTimeEntryEnd :one
 UPDATE time_entry SET end_ts = $2 WHERE id = $1 RETURNING id, workday_id, start_ts, end_ts, duration, type
 `

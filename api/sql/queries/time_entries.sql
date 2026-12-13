@@ -24,3 +24,11 @@ DELETE FROM time_entry WHERE id = $1;
 
 -- name: DeleteTimeEntriesForWorkday :exec
 DELETE FROM time_entry WHERE workday_id = $1;
+
+-- name: OldestMissingCheckout :one
+SELECT w.date, min(e.start_ts)::timestamp AS started, count(*) OVER () AS date_count
+FROM workday w JOIN time_entry e ON e.workday_id = w.id
+WHERE w.date < $1 AND e.type = 'STANDARD' AND e.start_ts IS NOT NULL AND e.end_ts IS NULL
+GROUP BY w.date
+ORDER BY w.date
+LIMIT 1;

@@ -63,9 +63,9 @@ Open the matching month and date in Bookings using the existing editor. For mult
 | Before the first entry at 08:30 | “Check in now to finish at 17:00” with 0 of 8h worked | Check in |
 | Checked out after 4h, returning at 13:00 | “Resume now to finish at 17:00” with 4h left | Check in |
 | Target met while working | “You can leave now” with 100% progress and actual worked time | Check out |
-| Checked out after 8h 20m | “Done for today” with 20m over target | Check in |
+| Checked out after 8h 20m | “Done for today” with 8h 20m worked of 8h | Check in |
 | Holiday, event or unscheduled day | “No work scheduled” with any logged time and no percentage | Keep the current toggle |
-| Status unavailable | Show “Couldn’t load status” and a retry button. Mark cached figures as stale and hide the estimate | Retry before toggling |
+| Status unavailable | Show “Couldn’t confirm your status” and a retry button. Hide stale figures | Retry before toggling |
 
 ## Calculation decisions
 
@@ -74,15 +74,16 @@ Open the matching month and date in Bookings using the existing editor. For mult
 - Show a pending deduction separately. Once applied, it is already reflected in credited time. Progress can briefly fall as the threshold passes. Explain this with “30m break deducted” and keep the forecast stable. Round the finish up to the next whole minute when necessary. If it crosses midnight, show “Target won’t be reached today” and refresh at rollover.
 - Show a signed balance with an explicit cutoff. While checked in, show the previous day's closing balance. When checked out, include today's recorded totals and label “Through today” if there are entries. Before the first entry, carry forward the previous closing balance. Flag unresolved history as provisional.
 
-## Implementation plan
+## Implementation notes
 
 1. **Go worklog service.** Add a forecast helper with an injected time and shared break logic. In [clock.go](../api/internal/worklog/clock.go), handle empty days without returning an empty dashboard. Read the prior closing balance even when today's row is missing. Preserve existing ledger and snapshot behavior.
 2. **History and API.** Query earlier open standard entries by workday date, returning the oldest start, date and affected date count. Regenerate sqlc. Extend both GET and POST `/status` with the same `dashboard` object. Keep existing fields intact.
 
-   | Proposed field | Format |
+   | Dashboard field | Format |
    | --- | --- |
    | `asOf`, `sessionStart`, `expectedCheckout` | ISO local date-time, last two nullable |
    | `target`, `remainingWork`, `pendingBreak`, `deductedBreak`, `overtimeBalance` | Existing API duration strings |
+   | `progress` | Integer percentage, 0–100 |
    | `balanceThrough` | ISO date |
    | `missingCheckout` | Nullable object with `date`, `start` and `dateCount` |
 
