@@ -3,40 +3,64 @@ package worklog
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/dhoinka/clock-in/api-go/internal/db"
-	"github.com/dhoinka/clock-in/api-go/internal/duration"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func recalculate(ctx context.Context, q *db.Queries, now time.Time) error {
-	today := dateOf(now)
-	checkpoint, err := q.GetSnapshotWorkday(ctx)
-	hasCheckpoint := err == nil
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-	if hasCheckpoint && checkpoint.Date.Time.After(today) {
-		if err := q.InvalidateSnapshot(ctx); err != nil {
-			return err
-		}
-		hasCheckpoint = false
-	}
-	var days []db.Workday
-	if hasCheckpoint {
-		days, err = q.ListWorkdaysFrom(ctx, checkpoint.Date)
-	} else {
-		days, err = q.ListWorkdays(ctx)
-	}
+	days, opening, err := balanceWindow(ctx, q, dateOf(now))
 	if err != nil {
 		return err
 	}
+	latest, err := recalculateDays(ctx, q, now, days, opening)
+	if err != nil {
+		return err
+	}
+	if latest.Date.Valid {
+		return q.AdvanceSnapshot(ctx, latest.ID)
+	}
+	return nil
+}
+
+// Replay the checkpoint itself: its gross can still change while a shift
+// is open, and a provisional day can become chargeable at midnight.
+func balanceWindow(ctx context.Context, q *db.Queries, today time.Time) ([]db.Workday, *time.Duration, error) {
+	checkpoint, err := q.GetSnapshotWorkday(ctx)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, err
+	}
+	hasCheckpoint := err == nil
+	if hasCheckpoint && !checkpoint.Date.Time.Equal(today) {
+		// A past checkpoint may still have provisional totals. A future
+		// checkpoint cannot seed today's balance.
+		if err := q.InvalidateSnapshot(ctx); err != nil {
+			return nil, nil, err
+		}
+	}
+	if hasCheckpoint && !checkpoint.Date.Time.After(today) {
+		previous := checkpoint.Date.Time.AddDate(0, 0, -1)
+		days, err := q.ListWorkdaysFrom(ctx, asDate(previous))
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(days) > 0 && days[0].Date.Time.Equal(previous) && days[0].Balance.Valid {
+			opening := time.Duration(days[0].Balance.Int64)
+			return days[1:], &opening, nil
+		}
+	}
+	// No usable predecessor. Start at the beginning of recorded history.
+	days, err := q.ListWorkdays(ctx)
+	return days, nil, err
+}
+
+func recalculateDays(ctx context.Context, q *db.Queries, now time.Time, days []db.Workday, opening *time.Duration) (db.Workday, error) {
+	today := dateOf(now)
 	entries, err := entriesByWorkday(ctx, q, days)
 	if err != nil {
-		return err
+		return db.Workday{}, err
 	}
 
 	first, last := today, today
@@ -48,31 +72,14 @@ func recalculate(ctx context.Context, q *db.Queries, now time.Time) error {
 	}
 	schedule, err := loadSchedule(ctx, q, first, last)
 	if err != nil {
-		return err
+		return db.Workday{}, err
 	}
 
-	var previousBalance *time.Duration
-	checkpointEntries := entries[checkpoint.ID]
-	if hasCheckpoint && checkpoint.Date.Time.Before(today) && schedule.isWorkday(checkpoint.Date.Time) &&
-		(len(checkpointEntries) == 0 || lastOpenIndex(checkpointEntries) >= 0) {
-		// A workday with no completed shift was provisional while it was current.
-		// Reopen that calculation so it can include the now-due hours.
-		if err := q.InvalidateSnapshot(ctx); err != nil {
-			return err
-		}
-		previousDate := checkpoint.Date.Time.AddDate(0, 0, -1)
-		previousDay, err := q.GetWorkday(ctx, asDate(previousDate))
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		if !previousDay.Balance.Valid {
-			return recalculate(ctx, q, now)
-		}
-		balance := time.Duration(previousDay.Balance.Int64)
-		previousBalance = &balance
-		hasCheckpoint = false
+	var balance time.Duration
+	if opening != nil {
+		balance = *opening
 	}
-
+	firstDay := opening == nil
 	var latestActualDay db.Workday
 	for date := first; len(days) > 0 || !date.After(today); {
 		var day db.Workday
@@ -82,17 +89,15 @@ func recalculate(ctx context.Context, q *db.Queries, now time.Time) error {
 		} else {
 			day, err = q.CreateWorkday(ctx, asDate(date))
 			if err != nil {
-				return err
+				return db.Workday{}, err
 			}
 		}
 		date = day.Date.Time
-		gross, balance, err := calculateDay(date, now, entries[day.ID], previousBalance, schedule)
+		gross, delta, err := calculateDay(date, now, entries[day.ID], firstDay, schedule)
 		if err != nil {
-			return err
+			return db.Workday{}, err
 		}
-		if hasCheckpoint && day.ID == checkpoint.ID {
-			balance = time.Duration(checkpoint.Balance.Int64)
-		}
+		balance += delta
 		totals := db.UpdateWorkdayTotalsParams{
 			ID:      day.ID,
 			Gross:   pgtype.Int8{Int64: int64(gross), Valid: true},
@@ -100,73 +105,14 @@ func recalculate(ctx context.Context, q *db.Queries, now time.Time) error {
 		}
 		if totals.Gross != day.Gross || totals.Balance != day.Balance {
 			if _, err := q.UpdateWorkdayTotals(ctx, totals); err != nil {
-				return err
+				return db.Workday{}, err
 			}
 		}
-		previousBalance = &balance
+		firstDay = false
 		if !date.After(today) {
 			latestActualDay = day
 		}
 		date = date.AddDate(0, 0, 1)
 	}
-	if latestActualDay.Date.Valid {
-		return q.AdvanceSnapshot(ctx, latestActualDay.ID)
-	}
-	return nil
-}
-
-func calculateDay(date, now time.Time, entries []db.TimeEntry, previous *time.Duration, s schedule) (time.Duration, time.Duration, error) {
-	gross := calculateGross(entries, now, s.breakTime)
-	isWorkday := s.isWorkday(date)
-	var balance time.Duration
-	if previous != nil {
-		balance = *previous
-	}
-	switch {
-	case len(entries) > 0 && !slices.ContainsFunc(entries, isOpen):
-		balance += gross
-		if isWorkday && (previous == nil || gross >= 0) {
-			balance -= s.workingHours
-		}
-	case isWorkday && !date.Equal(dateOf(now)):
-		balance -= s.workingHours
-	}
-	for _, entry := range entries {
-		if entry.Type != correction {
-			continue
-		}
-		if !entry.Duration.Valid {
-			return 0, 0, invalidCorrection("Correction entries require a duration")
-		}
-		adjustment, ok := duration.Parse(entry.Duration.String)
-		if !ok {
-			return 0, 0, invalidCorrection("Invalid correction duration: " + entry.Duration.String)
-		}
-		balance += adjustment
-	}
-	return gross, balance, nil
-}
-
-func calculateGross(entries []db.TimeEntry, now time.Time, breakTime time.Duration) time.Duration {
-	var gross time.Duration
-	firstStandard := true
-	startOfDay := dateOf(now)
-	for _, entry := range entries {
-		if entry.Type != standard {
-			continue
-		}
-		var worked time.Duration
-		switch {
-		case entry.StartTs.Valid && entry.EndTs.Valid:
-			worked = entry.EndTs.Time.Sub(entry.StartTs.Time)
-		case entry.StartTs.Valid && entry.StartTs.Time.After(startOfDay):
-			worked = now.Sub(entry.StartTs.Time)
-		}
-		gross += worked
-		if firstStandard && worked > 6*time.Hour {
-			gross -= breakTime
-		}
-		firstStandard = false
-	}
-	return gross
+	return latestActualDay, nil
 }
