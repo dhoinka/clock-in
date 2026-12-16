@@ -8,6 +8,10 @@ updates:
     labels:
       - dependencies
       - web
+    ignore:
+      # Remove once the Angular version used by /web supports TypeScript 7.
+      - dependency-name: typescript
+        versions: ["7.x"]
     groups:
       web-patch-dependencies:
         patterns: ["*"]
