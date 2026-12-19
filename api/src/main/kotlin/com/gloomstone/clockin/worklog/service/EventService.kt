@@ -37,7 +37,9 @@ class EventService(
             status = EventStatus.NEW
             isAllDay = true
         }
-        return repository.save(event).also { snapshotService.delete() }
+        val savedEvent = repository.save(event)
+        snapshotService.delete()
+        return savedEvent
     }
 
     @Transactional
@@ -53,7 +55,9 @@ class EventService(
         event.start = request.start
         event.end = request.end
         event.isAllDay = true
-        return repository.save(event).also { snapshotService.delete() }
+        val savedEvent = repository.save(event)
+        snapshotService.delete()
+        return savedEvent
     }
 
     @Transactional
