@@ -55,7 +55,7 @@ internal class WorklogCalculator {
     fun isCheckedIn(entries: List<TimeEntry>): Boolean =
         entries.any { entry -> entry.type == EntryType.STANDARD && entry.start != null && entry.end == null }
 
-    private fun calculateGross(
+    fun calculateGross(
         entries: List<TimeEntry>,
         now: LocalDateTime,
         breakTime: Duration,
@@ -80,7 +80,7 @@ internal class WorklogCalculator {
         return gross
     }
 
-    private fun entryDuration(entry: TimeEntry, startOfDay: LocalDateTime, now: LocalDateTime): Duration {
+    fun entryDuration(entry: TimeEntry, startOfDay: LocalDateTime, now: LocalDateTime): Duration {
         val start = entry.start ?: return Duration.ZERO
         val end = entry.end
         return when {
@@ -90,7 +90,7 @@ internal class WorklogCalculator {
         }
     }
 
-    private fun completedDayBalance(
+    fun completedDayBalance(
         previousBalance: Duration?,
         gross: Duration,
         workingHours: Duration,
