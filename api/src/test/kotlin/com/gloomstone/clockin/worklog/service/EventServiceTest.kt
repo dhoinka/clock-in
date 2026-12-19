@@ -24,7 +24,7 @@ class EventServiceTest {
 
     @BeforeEach
     fun setUp() {
-        whenever(repository.save<Event>(any())).thenAnswer { it.getArgument<Event>(0) }
+        whenever(repository.save<Event>(any())).thenAnswer { invocation -> invocation.getArgument<Event>(0) }
     }
 
     @Test

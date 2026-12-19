@@ -56,7 +56,8 @@ class WorklogController(
     }
 
     private fun parseMonth(month: String?): LocalDate {
-        return month?.let { LocalDate.parse("$it-01", DateTimeFormatter.ISO_DATE) } ?: LocalDate.now(clock)
+        return month?.let { yearMonth -> LocalDate.parse("$yearMonth-01", DateTimeFormatter.ISO_DATE) }
+            ?: LocalDate.now(clock)
     }
 
 }

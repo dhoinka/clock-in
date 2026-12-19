@@ -98,6 +98,6 @@ class EventService(
     }
 
     private fun eventType(value: String): EventType =
-        EventType.entries.firstOrNull { it != EventType.HOLIDAY && it.value == value }
+        EventType.entries.firstOrNull { eventType -> eventType != EventType.HOLIDAY && eventType.value == value }
             ?: throw BadRequestException("Invalid event type")
 }

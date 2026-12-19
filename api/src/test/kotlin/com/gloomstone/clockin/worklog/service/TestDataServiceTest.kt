@@ -19,7 +19,7 @@ class TestDataServiceTest {
     @Test
     fun `creates thirty global workdays when the worklog is empty`() {
         whenever(days.count()).thenReturn(0)
-        whenever(days.save(any<Workday>())).thenAnswer { it.arguments[0] }
+        whenever(days.save(any<Workday>())).thenAnswer { invocation -> invocation.arguments[0] }
 
         service.createTestData()
 

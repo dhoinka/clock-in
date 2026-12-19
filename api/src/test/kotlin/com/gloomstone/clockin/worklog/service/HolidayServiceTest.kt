@@ -43,9 +43,9 @@ class HolidayServiceTest {
         storedEvents = emptyList()
         syncedYears.clear()
         whenever(transactionManager.getTransaction(any<TransactionDefinition>())).thenReturn(transactionStatus)
-        whenever(syncRepository.existsById(any())).thenAnswer { it.getArgument<Int>(0) in syncedYears }
-        whenever(syncRepository.save(any<HolidaySync>())).thenAnswer {
-            it.getArgument<HolidaySync>(0).also { sync -> syncedYears.add(sync.year) }
+        whenever(syncRepository.existsById(any())).thenAnswer { invocation -> invocation.getArgument<Int>(0) in syncedYears }
+        whenever(syncRepository.save(any<HolidaySync>())).thenAnswer { invocation ->
+            invocation.getArgument<HolidaySync>(0).also { sync -> syncedYears.add(sync.year) }
         }
         whenever(
             eventRepository.findAllByTypeAndStartBetweenOrderByStart(
@@ -54,8 +54,8 @@ class HolidayServiceTest {
                 any(),
             ),
         ).thenAnswer { storedEvents }
-        whenever(eventRepository.saveAll<Event>(any())).thenAnswer {
-            it.getArgument<Iterable<Event>>(0).toList().also { events -> storedEvents = events }
+        whenever(eventRepository.saveAll<Event>(any())).thenAnswer { invocation ->
+            invocation.getArgument<Iterable<Event>>(0).toList().also { events -> storedEvents = events }
         }
         service = HolidayService(restTemplate, eventRepository, syncRepository, snapshotService, transactionManager)
     }

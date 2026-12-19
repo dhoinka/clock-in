@@ -31,7 +31,7 @@ class WorklogServiceRegressionTest {
         whenever(settings.get()).thenReturn(Setting(Duration.ofHours(8), Duration.ofMinutes(30), 31))
         whenever(snapshots.get()).thenReturn(Snapshot())
         whenever(events.findByDate(any())).thenReturn(emptyList())
-        whenever(days.save(any<Workday>())).thenAnswer { it.arguments[0] }
+        whenever(days.save(any<Workday>())).thenAnswer { invocation -> invocation.arguments[0] }
     }
 
     @Test

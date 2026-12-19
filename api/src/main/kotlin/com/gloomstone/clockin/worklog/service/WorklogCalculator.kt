@@ -40,7 +40,7 @@ internal class WorklogCalculator {
 
         workday.entries
             .asSequence()
-            .filter { it.type == EntryType.CORRECTION }
+            .filter { entry -> entry.type == EntryType.CORRECTION }
             .forEach { correction ->
                 val text = correction.duration
                     ?: throw BadRequestException("Correction entries require a duration")
@@ -53,7 +53,7 @@ internal class WorklogCalculator {
     }
 
     fun isCheckedIn(entries: List<TimeEntry>): Boolean =
-        entries.any { it.type == EntryType.STANDARD && it.start != null && it.end == null }
+        entries.any { entry -> entry.type == EntryType.STANDARD && entry.start != null && entry.end == null }
 
     private fun calculateGross(
         entries: List<TimeEntry>,
@@ -63,7 +63,7 @@ internal class WorklogCalculator {
         val startOfDay = now.with(LocalTime.MIDNIGHT)
         val durations = entries
             .asSequence()
-            .filter { it.type == EntryType.STANDARD }
+            .filter { entry -> entry.type == EntryType.STANDARD }
             .map { entry ->
                 val start = entry.start
                 val end = entry.end
@@ -78,7 +78,7 @@ internal class WorklogCalculator {
             .toList()
 
         val gross = durations.fold(Duration.ZERO, Duration::plus)
-        return if (durations.firstOrNull()?.let { it > SIX_HOURS } == true) {
+        return if (durations.firstOrNull()?.let { duration -> duration > SIX_HOURS } == true) {
             gross.minus(breakTime)
         } else {
             gross
