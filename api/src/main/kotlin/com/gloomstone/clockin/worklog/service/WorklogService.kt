@@ -11,7 +11,6 @@ import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.*
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.*
@@ -86,7 +85,7 @@ class WorklogService(
         timeEntryRepository.deleteAll(day.entries)
 
         val newLogEntries = validatedEntries.mapTo(mutableListOf()) { entry -> entry.toEntity(day) }
-        val sortedEntries = getSortedList(newLogEntries)
+        val sortedEntries = sortByStartTime(newLogEntries)
         timeEntryRepository.saveAll(sortedEntries)
 
         day.entries = newLogEntries
@@ -194,23 +193,16 @@ class WorklogService(
 
         val days = dayRepository.findAllByDateGreaterThanEqualAndDateLessThanEqualOrderByDate(start, end)
 
-        val map: MutableMap<String, Workday?> = TreeMap()
-        val dist = Period.between(start, end).days
-        val s = start.dayOfMonth
-        (s..s + dist).forEach { i ->
-            val date = start.withDayOfMonth(i)
-            val key = date.format(DateTimeFormatter.ofPattern(DATE_FORMAT))
-            map[key] = null
+        val daysByDate = days.associateBy { day -> day.date }
+        val workingDays = settingService.get().workingDays
+        val result = mutableListOf<Workday>()
+        for (dayOfMonth in 1..end.dayOfMonth) {
+            val date = start.withDayOfMonth(dayOfMonth)
+            val day = daysByDate[date] ?: Workday(date)
+            day.isWorkday = isWorkday(day, workingDays)
+            result.add(day)
         }
-        days.forEach { i: Workday ->
-            if (i.date.month == month.month) {
-                i.isWorkday = isWorkday(i)
-                val key = i.date.format(DateTimeFormatter.ofPattern(DATE_FORMAT))
-                map[key] = i
-            }
-        }
-        setEmptyDays(map)
-        val result = ArrayList(map.values.filterNotNull())
+
         logger.info(
             "Monthly worklog loaded, month={} persistedDays={} returnedDays={}",
             month.month,
@@ -233,20 +225,10 @@ class WorklogService(
         return entries
     }
 
-    private fun getSortedList(newLogEntries: List<TimeEntry>): List<TimeEntry> {
-        return newLogEntries.sortedWith(compareBy<TimeEntry> { entry -> entry.start == null }.thenBy { entry -> entry.start })
-    }
-
-
-    private fun setEmptyDays(map: MutableMap<String, Workday?>) {
-        map.forEach { (key: String, value: Workday?) ->
-            if (value == null) {
-                val date = LocalDate.parse(key, DateTimeFormatter.ofPattern(DATE_FORMAT))
-                val d = Workday(date)
-                d.isWorkday = isWorkday(d)
-                map[key] = d
-            }
-        }
+    private fun sortByStartTime(entries: List<TimeEntry>): List<TimeEntry> {
+        val byStartTime = compareBy<TimeEntry> { entry -> entry.start == null }
+            .thenBy { entry -> entry.start }
+        return entries.sortedWith(byStartTime)
     }
 
     @Transactional
@@ -410,7 +392,7 @@ class WorklogService(
 
     private fun isWorkday(
         workday: Workday,
-        workingDays: Long = settingService.get().workingDays,
+        workingDays: Long,
     ): Boolean {
         // Mo Di Mi Do Fr Sa So
         // 1  2  4  8  16 32 64
@@ -434,10 +416,6 @@ class WorklogService(
     private fun isCheckedIn(workday: Workday): Boolean {
         return calculator.isCheckedIn(workday.entries)
     }
-
-    companion object {
-        const val DATE_FORMAT = "yyyy-MM-dd"
-    }
 }
 
 private sealed interface ValidatedEntry {
@@ -447,11 +425,15 @@ private sealed interface ValidatedEntry {
         val start: LocalDateTime,
         val end: LocalDateTime?,
     ) : ValidatedEntry {
-        override fun toEntity(workday: Workday): TimeEntry =
-            end?.let { endTime -> TimeEntry(start, endTime, workday) } ?: TimeEntry(start, workday)
+        override fun toEntity(workday: Workday): TimeEntry {
+            if (end == null) {
+                return TimeEntry(start, workday)
+            }
+            return TimeEntry(start, end, workday)
+        }
     }
 
     data class Correction(val duration: String) : ValidatedEntry {
-        override fun toEntity(workday: Workday) = TimeEntry(duration, EntryType.CORRECTION, workday)
+        override fun toEntity(workday: Workday): TimeEntry = TimeEntry(duration, EntryType.CORRECTION, workday)
     }
 }
