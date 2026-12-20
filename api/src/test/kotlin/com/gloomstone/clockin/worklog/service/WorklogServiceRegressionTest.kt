@@ -31,7 +31,41 @@ class WorklogServiceRegressionTest {
         whenever(settings.get()).thenReturn(Setting(Duration.ofHours(8), Duration.ofMinutes(30), 31))
         whenever(snapshots.get()).thenReturn(Snapshot())
         whenever(events.findByDate(any())).thenReturn(emptyList())
-        whenever(days.save(any<Workday>())).thenAnswer { it.arguments[0] }
+        whenever(days.save(any<Workday>())).thenAnswer { invocation -> invocation.arguments[0] }
+    }
+
+    @Test
+    fun `monthly worklog fills gaps in date order and preserves saved days in leap February`() {
+        val first = LocalDate.of(2024, 2, 1)
+        val last = first.withDayOfMonth(29)
+        val savedDay = Workday(first.withDayOfMonth(14))
+        whenever(days.findAllByDateGreaterThanEqualAndDateLessThanEqualOrderByDate(first, last))
+            .thenReturn(listOf(savedDay))
+
+        val month = service.getEntries(savedDay.date)
+
+        assertThat(month.map { day -> day.date }).containsExactlyElementsOf(first.datesUntil(last.plusDays(1)).toList())
+        assertThat(month[13]).isSameAs(savedDay)
+        assertThat(month[2].isWorkday).isFalse()
+        assertThat(month.last().isWorkday).isTrue()
+    }
+
+    @Test
+    fun `a later standard entry over six hours does not trigger a break`() {
+        val day = Workday(date)
+        whenever(days.findByDate(date)).thenReturn(day)
+        whenever(days.findAllByOrderByDate()).thenReturn(listOf(day))
+        val entries = listOf(
+            TimeEntryResponse(EntryType.STANDARD.value, date.atTime(8, 0), date.atTime(9, 0)),
+            TimeEntryResponse(EntryType.STANDARD.value, date.atTime(10, 0), date.atTime(17, 0)),
+        )
+
+        val updated = service.update(UpdateWorkdayRequest(date, entries))
+
+        assertThat(updated.gross).isEqualTo(Duration.ofHours(8))
+        assertThat(updated.balance).isEqualTo(Duration.ZERO)
+        verify(snapshots).invalidateFrom(date)
+        verify(snapshots).advanceTo(day)
     }
 
     @Test

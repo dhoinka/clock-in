@@ -38,22 +38,22 @@ internal class WorklogCalculator {
             else -> previousBalance ?: workday.balance ?: Duration.ZERO
         }
 
-        workday.entries
-            .asSequence()
-            .filter { it.type == EntryType.CORRECTION }
-            .forEach { correction ->
-                val text = correction.duration
-                    ?: throw BadRequestException("Correction entries require a duration")
-                val duration = text.toDuration()
-                    ?: throw BadRequestException("Invalid correction duration: $text")
-                balance = balance.plus(duration)
+        for (entry in workday.entries) {
+            if (entry.type != EntryType.CORRECTION) {
+                continue
             }
+            val text = entry.duration
+                ?: throw BadRequestException("Correction entries require a duration")
+            val duration = text.toDuration()
+                ?: throw BadRequestException("Invalid correction duration: $text")
+            balance = balance.plus(duration)
+        }
 
         return WorkdayTotals(gross, snapshotBalance ?: balance)
     }
 
     fun isCheckedIn(entries: List<TimeEntry>): Boolean =
-        entries.any { it.type == EntryType.STANDARD && it.start != null && it.end == null }
+        entries.any { entry -> entry.type == EntryType.STANDARD && entry.start != null && entry.end == null }
 
     private fun calculateGross(
         entries: List<TimeEntry>,
@@ -61,27 +61,32 @@ internal class WorklogCalculator {
         breakTime: Duration,
     ): Duration {
         val startOfDay = now.with(LocalTime.MIDNIGHT)
-        val durations = entries
-            .asSequence()
-            .filter { it.type == EntryType.STANDARD }
-            .map { entry ->
-                val start = entry.start
-                val end = entry.end
-
-                when {
-                    start == null -> Duration.ZERO
-                    end != null -> Duration.between(start, end)
-                    start.isAfter(startOfDay) -> Duration.between(start, now)
-                    else -> Duration.ZERO
-                }
+        var gross = Duration.ZERO
+        var firstDuration: Duration? = null
+        for (entry in entries) {
+            if (entry.type != EntryType.STANDARD) {
+                continue
             }
-            .toList()
+            val duration = entryDuration(entry, startOfDay, now)
+            if (firstDuration == null) {
+                firstDuration = duration
+            }
+            gross = gross.plus(duration)
+        }
 
-        val gross = durations.fold(Duration.ZERO, Duration::plus)
-        return if (durations.firstOrNull()?.let { it > SIX_HOURS } == true) {
-            gross.minus(breakTime)
-        } else {
-            gross
+        if (firstDuration != null && firstDuration > SIX_HOURS) {
+            return gross.minus(breakTime)
+        }
+        return gross
+    }
+
+    private fun entryDuration(entry: TimeEntry, startOfDay: LocalDateTime, now: LocalDateTime): Duration {
+        val start = entry.start ?: return Duration.ZERO
+        val end = entry.end
+        return when {
+            end != null -> Duration.between(start, end)
+            start.isAfter(startOfDay) -> Duration.between(start, now)
+            else -> Duration.ZERO
         }
     }
 

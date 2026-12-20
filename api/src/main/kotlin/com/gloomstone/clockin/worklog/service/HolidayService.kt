@@ -43,7 +43,7 @@ class HolidayService(
 
             val holidays = feiertageResp.body
                 ?.map(::toHoliday)
-                ?.filter { it.isRp || it.isAllStates }
+                ?.filter { holiday -> holiday.isRp || holiday.isAllStates }
                 ?: emptyList()
 
             transactionTemplate.execute {
@@ -93,8 +93,8 @@ class HolidayService(
 
         val allStates = dto.feiertag?.laender?.size == 16
         holiday.isAllStates = allStates
-        dto.feiertag?.laender?.forEach {
-            when (it.abkuerzung) {
+        dto.feiertag?.laender?.forEach { state ->
+            when (state.abkuerzung) {
                 "BW" -> holiday.isBw = true
                 "BY" -> holiday.isBy = true
                 "BE" -> holiday.isBe = true

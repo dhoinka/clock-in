@@ -19,7 +19,7 @@ class SingletonServiceTest {
     @Test
     fun `settings are created using fixed singleton id`() {
         whenever(settingRepository.findById(1)).thenReturn(Optional.empty())
-        whenever(settingRepository.save(any<Setting>())).thenAnswer { it.arguments[0] }
+        whenever(settingRepository.save(any<Setting>())).thenAnswer { invocation -> invocation.arguments[0] }
 
         val setting = SettingService(settingRepository).get()
 

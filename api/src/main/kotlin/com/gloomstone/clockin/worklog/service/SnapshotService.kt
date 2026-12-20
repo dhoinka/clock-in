@@ -29,7 +29,8 @@ class SnapshotService(
     @Transactional
     fun advanceTo(workday: Workday) {
         val snapshot = get()
-        if (snapshot.workday?.date?.let { !workday.date.isAfter(it) } == true) {
+        val checkpointDate = snapshot.workday?.date
+        if (checkpointDate != null && !workday.date.isAfter(checkpointDate)) {
             return
         }
 

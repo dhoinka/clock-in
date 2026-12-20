@@ -11,7 +11,6 @@ import jakarta.transaction.Transactional
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.*
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.*
@@ -56,26 +55,26 @@ class WorklogService(
                 last.id,
                 last.start,
                 last.end,
-                last.start?.let { Duration.between(it, now) },
+                last.start?.let { start -> Duration.between(start, now) },
             )
         }
-        return calcStatus(day).also { status ->
-            logger.info(
-                "Clock action completed, date={} checkedIn={} gross={} balance={}",
-                date,
-                status.isCheckedIn,
-                status.gross,
-                status.balance,
-            )
-        }
+        val status = calcStatus(day)
+        logger.info(
+            "Clock action completed, date={} checkedIn={} gross={} balance={}",
+            date,
+            status.isCheckedIn,
+            status.gross,
+            status.balance,
+        )
+        return status
     }
 
     @Transactional
     fun update(request: UpdateWorkdayRequest): Workday {
         val date = request.date
         logger.info("Updating workday, date={} requestedEntries={}", date, request.entries.size)
-        val validatedEntries = request.entries.map { validateEntry(it, date) }
-        val correctionCount = validatedEntries.count { it is ValidatedEntry.Correction }
+        val validatedEntries = request.entries.map { entry -> validateEntry(entry, date) }
+        val correctionCount = validatedEntries.count { entry -> entry is ValidatedEntry.Correction }
         if (correctionCount > 1) {
             rejectUpdate(date, "Only one correction entry is allowed per day")
         }
@@ -85,26 +84,26 @@ class WorklogService(
 
         timeEntryRepository.deleteAll(day.entries)
 
-        val newLogEntries = validatedEntries.mapTo(mutableListOf()) { it.toEntity(day) }
-        val sortedEntries = getSortedList(newLogEntries)
+        val newLogEntries = validatedEntries.mapTo(mutableListOf()) { entry -> entry.toEntity(day) }
+        val sortedEntries = sortByStartTime(newLogEntries)
         timeEntryRepository.saveAll(sortedEntries)
 
         day.entries = newLogEntries
 
         calcBalance()
 
-        return dayRepository.save(day).also { savedDay ->
-            logger.info(
-                "Workday updated, date={} replacedEntries={} savedEntries={} standardEntries={} correctionEntries={} gross={} balance={}",
-                date,
-                replacedEntryCount,
-                savedDay.entries.size,
-                validatedEntries.size - correctionCount,
-                correctionCount,
-                savedDay.gross,
-                savedDay.balance,
-            )
-        }
+        val savedDay = dayRepository.save(day)
+        logger.info(
+            "Workday updated, date={} replacedEntries={} savedEntries={} standardEntries={} correctionEntries={} gross={} balance={}",
+            date,
+            replacedEntryCount,
+            savedDay.entries.size,
+            validatedEntries.size - correctionCount,
+            correctionCount,
+            savedDay.gross,
+            savedDay.balance,
+        )
+        return savedDay
     }
 
     private fun validateEntry(entry: TimeEntryResponse, date: LocalDate): ValidatedEntry =
@@ -114,7 +113,7 @@ class WorklogService(
                     ?: rejectUpdate(date, "Standard entries require a start time", entry.type)
                 val end = entry.end
 
-                if (start.toLocalDate() != date || end?.toLocalDate()?.let { it != date } == true) {
+                if (start.toLocalDate() != date || (end != null && end.toLocalDate() != date)) {
                     rejectUpdate(date, "Entry timestamps must be on $date", entry.type)
                 }
                 if (end?.isBefore(start) == true) {
@@ -144,9 +143,9 @@ class WorklogService(
     @Transactional
     fun createDay(date: LocalDate): Workday {
         val workday = Workday(date)
-        return dayRepository.save(workday).also {
-            logger.info("Created workday, date={} workdayId={}", date, it.id)
-        }
+        val savedDay = dayRepository.save(workday)
+        logger.info("Created workday, date={} workdayId={}", date, savedDay.id)
+        return savedDay
     }
 
     @Transactional
@@ -172,15 +171,15 @@ class WorklogService(
     fun getBalance(): Status {
         val now = LocalDate.now(clock)
         val workday = dayRepository.findByDate(now) ?: Workday(now)
-        return calcStatus(workday).also { status ->
-            logger.info(
-                "Current status loaded, date={} checkedIn={} gross={} balance={}",
-                now,
-                status.isCheckedIn,
-                status.gross,
-                status.balance,
-            )
-        }
+        val status = calcStatus(workday)
+        logger.info(
+            "Current status loaded, date={} checkedIn={} gross={} balance={}",
+            now,
+            status.isCheckedIn,
+            status.gross,
+            status.balance,
+        )
+        return status
     }
 
     @Transactional
@@ -194,30 +193,23 @@ class WorklogService(
 
         val days = dayRepository.findAllByDateGreaterThanEqualAndDateLessThanEqualOrderByDate(start, end)
 
-        val map: MutableMap<String, Workday?> = TreeMap()
-        val dist = Period.between(start, end).days
-        val s = start.dayOfMonth
-        (s..s + dist).forEach { i ->
-            val date = start.withDayOfMonth(i)
-            val key = date.format(DateTimeFormatter.ofPattern(DATE_FORMAT))
-            map[key] = null
+        val daysByDate = days.associateBy { day -> day.date }
+        val workingDays = settingService.get().workingDays
+        val result = mutableListOf<Workday>()
+        for (dayOfMonth in 1..end.dayOfMonth) {
+            val date = start.withDayOfMonth(dayOfMonth)
+            val day = daysByDate[date] ?: Workday(date)
+            day.isWorkday = isWorkday(day, workingDays)
+            result.add(day)
         }
-        days.forEach { i: Workday ->
-            if (i.date.month == month.month) {
-                i.isWorkday = isWorkday(i)
-                val key = i.date.format(DateTimeFormatter.ofPattern(DATE_FORMAT))
-                map[key] = i
-            }
-        }
-        setEmptyDays(map)
-        return ArrayList(map.values.filterNotNull()).also { result ->
-            logger.info(
-                "Monthly worklog loaded, month={} persistedDays={} returnedDays={}",
-                month.month,
-                days.size,
-                result.size,
-            )
-        }
+
+        logger.info(
+            "Monthly worklog loaded, month={} persistedDays={} returnedDays={}",
+            month.month,
+            days.size,
+            result.size,
+        )
+        return result
     }
 
     @Transactional
@@ -228,25 +220,15 @@ class WorklogService(
             EntryType.STANDARD
         }
 
-        return timeEntryRepository.findAllByType(type).also { entries ->
-            logger.info("Time entries loaded, requestedType={} resolvedType={} count={}", typeStr, type, entries.size)
-        }
+        val entries = timeEntryRepository.findAllByType(type)
+        logger.info("Time entries loaded, requestedType={} resolvedType={} count={}", typeStr, type, entries.size)
+        return entries
     }
 
-    private fun getSortedList(newLogEntries: List<TimeEntry>): List<TimeEntry> {
-        return newLogEntries.sortedWith(compareBy<TimeEntry> { it.start == null }.thenBy { it.start })
-    }
-
-
-    private fun setEmptyDays(map: MutableMap<String, Workday?>) {
-        map.forEach { (key: String, value: Workday?) ->
-            if (value == null) {
-                val date = LocalDate.parse(key, DateTimeFormatter.ofPattern(DATE_FORMAT))
-                val d = Workday(date)
-                d.isWorkday = isWorkday(d)
-                map[key] = d
-            }
-        }
+    private fun sortByStartTime(entries: List<TimeEntry>): List<TimeEntry> {
+        val byStartTime = compareBy<TimeEntry> { entry -> entry.start == null }
+            .thenBy { entry -> entry.start }
+        return entries.sortedWith(byStartTime)
     }
 
     @Transactional
@@ -283,23 +265,23 @@ class WorklogService(
                 Duration.ZERO
             )
         }
-        val foundDay = (calcBalance().find { it.date == workday.date } ?: workday)
+        val foundDay = (calcBalance().find { day -> day.date == workday.date } ?: workday)
         val checkedIn = isCheckedIn(foundDay)
 
-        return Status(
+        val status = Status(
             checkedIn,
             foundDay.gross ?: Duration.ZERO,
             foundDay.balance ?: Duration.ZERO,
-        ).also { status ->
-            logger.info(
-                "Calculated workday status, date={} entries={} checkedIn={} gross={} balance={}",
-                foundDay.date,
-                foundDay.entries.size,
-                status.isCheckedIn,
-                status.gross,
-                status.balance,
-            )
-        }
+        )
+        logger.info(
+            "Calculated workday status, date={} entries={} checkedIn={} gross={} balance={}",
+            foundDay.date,
+            foundDay.entries.size,
+            status.isCheckedIn,
+            status.gross,
+            status.balance,
+        )
+        return status
     }
 
     /** Loads the worklog, applies deterministic calculations, and persists the resulting totals. */
@@ -410,7 +392,7 @@ class WorklogService(
 
     private fun isWorkday(
         workday: Workday,
-        workingDays: Long = settingService.get().workingDays,
+        workingDays: Long,
     ): Boolean {
         // Mo Di Mi Do Fr Sa So
         // 1  2  4  8  16 32 64
@@ -422,7 +404,8 @@ class WorklogService(
         }
         val event = eventService.findByDate(workday.date)
         if (event.isNotEmpty()) {
-            val reason = if (event.any { it.type == EventType.HOLIDAY }) "holiday" else "event"
+            val reason =
+                if (event.any { calendarEvent -> calendarEvent.type == EventType.HOLIDAY }) "holiday" else "event"
             logger.info("Classified non-workday, date={} reason={} eventCount={}", workday.date, reason, event.size)
             return false
         }
@@ -433,10 +416,6 @@ class WorklogService(
     private fun isCheckedIn(workday: Workday): Boolean {
         return calculator.isCheckedIn(workday.entries)
     }
-
-    companion object {
-        const val DATE_FORMAT = "yyyy-MM-dd"
-    }
 }
 
 private sealed interface ValidatedEntry {
@@ -446,11 +425,15 @@ private sealed interface ValidatedEntry {
         val start: LocalDateTime,
         val end: LocalDateTime?,
     ) : ValidatedEntry {
-        override fun toEntity(workday: Workday): TimeEntry =
-            end?.let { TimeEntry(start, it, workday) } ?: TimeEntry(start, workday)
+        override fun toEntity(workday: Workday): TimeEntry {
+            if (end == null) {
+                return TimeEntry(start, workday)
+            }
+            return TimeEntry(start, end, workday)
+        }
     }
 
     data class Correction(val duration: String) : ValidatedEntry {
-        override fun toEntity(workday: Workday) = TimeEntry(duration, EntryType.CORRECTION, workday)
+        override fun toEntity(workday: Workday): TimeEntry = TimeEntry(duration, EntryType.CORRECTION, workday)
     }
 }
